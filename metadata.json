@@ -1,0 +1,6 @@
+{
+  "name": "Life Reset 2027",
+  "description": "Rebuild. Restore. Rise. A calm, private, mobile-first personal and family lifestyle management web application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
