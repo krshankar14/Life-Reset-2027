@@ -69,7 +69,7 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
                 </ol>
               )}
               <p className="text-xs text-[#64748B] dark:text-slate-400">
-                For privacy, sensitive health, journal, and menstrual records stay encrypted in your private cloud database rather than being cached in unrestricted browser storage.
+                All your personal, health, journal, and family records are stored privately on this device—no login or external server required. Export a JSON backup anytime from Settings.
               </p>
               <button
                 type="button"
@@ -96,11 +96,11 @@ export const OfflineBanner: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-800 px-4 py-2 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-center gap-2"
+      className="bg-[#EAF5F2] dark:bg-teal-950/60 border-b border-[#0D9488]/25 px-4 py-2 text-xs text-[#0D766E] dark:text-teal-200 flex items-center justify-center gap-2"
     >
       <WifiOff className="w-4 h-4 shrink-0" />
       <span>
-        You are offline. Entries cannot be confirmed as saved to the cloud until your connection returns.
+        You are offline — Life Reset 2027 works normally and saves everything locally on your device.
       </span>
     </div>
   );

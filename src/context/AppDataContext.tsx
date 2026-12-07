@@ -1,6 +1,4 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
-import { auth, signOutUser } from '../lib/firebase';
 import {
   DEFAULT_DASHBOARD_CARDS,
   createInitialSevenPhases,
@@ -8,18 +6,16 @@ import {
 } from '../lib/templates';
 import { makeSafeId, toISODate } from '../lib/utils';
 import {
-  batchCreateSubDocs,
-  clearSubcollection,
-  createSubDoc,
-  createUserProfile,
-  deleteAllUserData,
-  deleteSubDoc,
-  getUserProfile,
-  loadAllUserCollections,
-  updateSubDoc,
-  updateUserProfile,
-  type SubcollectionName,
-} from '../services/firestoreService';
+  LOCAL_OWNER_ID,
+  clearAllLocalData,
+  getLocalProfile,
+  loadAllLocalCollections,
+  requestPersistentDeviceStorage,
+  saveCollection,
+  saveLocalProfile,
+  stripUndefined,
+  type LocalCollectionName,
+} from '../services/localStorageService';
 import type {
   AppDataBundle,
   BackupRecord,
@@ -49,10 +45,7 @@ export interface ToastMessage {
 }
 
 interface AppDataContextValue {
-  authReady: boolean;
-  user: User | null;
   dataLoading: boolean;
-  accessDeniedMessage: string | null;
   profile: UserProfile | null;
   childProfiles: ChildProfile[];
   phases: TransformationPhase[];
@@ -72,7 +65,6 @@ interface AppDataContextValue {
   dismissToast: () => void;
   showToast: (msg: Omit<ToastMessage, 'id'>) => void;
   refreshAllData: () => Promise<void>;
-  signOutAndClear: () => Promise<void>;
   saveProfilePatch: (patch: Partial<UserProfile>) => Promise<void>;
   completeOnboarding: (
     profileData: Partial<UserProfile>,
@@ -80,7 +72,7 @@ interface AppDataContextValue {
     confirmedWeek1Ids: string[]
   ) => Promise<void>;
   setEnergyMode: (mode: EnergyMode) => Promise<void>;
-  // Generic CRUD helpers for subcollections
+  // Local CRUD helpers
   addChildProfile: (item: Omit<ChildProfile, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<ChildProfile>;
   updateChildProfile: (id: string, patch: Partial<ChildProfile>) => Promise<void>;
   deleteChildProfile: (id: string) => Promise<void>;
@@ -116,16 +108,47 @@ interface AppDataContextValue {
   addWeeklyReview: (item: Omit<WeeklyReview, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<WeeklyReview>;
   logBackupAction: (item: Omit<BackupRecord, 'id' | 'ownerId' | 'createdAt'>) => Promise<void>;
   restoreFromBundle: (bundle: AppDataBundle, mode: 'merge' | 'replace') => Promise<{ imported: number; skippedDuplicates: number }>;
-  deleteAccountAndData: () => Promise<void>;
+  deleteAllLocalData: () => Promise<void>;
 }
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
+function createDefaultLocalProfile(): UserProfile {
+  return {
+    ownerId: LOCAL_OWNER_ID,
+    preferredName: 'Friend',
+    language: 'en',
+    timezone: 'Asia/Kolkata',
+    currency: 'INR',
+    weightUnit: 'kg',
+    heightUnit: 'cm',
+    dietaryPreference: 'Vegetarian',
+    transformationStartDate: toISODate(),
+    onboardingCompleted: false,
+    selectedGoals: [],
+    currentSleepBedtime: '23:30',
+    targetSleepBedtime: '22:30',
+    sleepAdjustmentPace: '15 min earlier each week',
+    caffeineCutoffTime: '15:00',
+    caffeineDailyTarget: 2,
+    currentEnergyMode: 'normal',
+    dashboardCardOrder: DEFAULT_DASHBOARD_CARDS,
+    hiddenDashboardCards: [],
+    hiddenModules: [],
+    favoriteModules: ['sleep', 'caffeine', 'nutrition'],
+    quietHoursStart: '22:00',
+    quietHoursEnd: '07:00',
+    neutralLockScreenNotifications: true,
+    cycleAwarePlanningConsent: false,
+    aiCoachingConsent: false,
+    darkMode: false,
+    week1ConfirmedIds: [],
+    version: 1,
+  };
+}
+
 export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [authReady, setAuthReady] = useState(false);
-  const [user, setUser] = useState<User | null>(null);
-  const [dataLoading, setDataLoading] = useState(false);
-  const [accessDeniedMessage, setAccessDeniedMessage] = useState<string | null>(null);
+  const [dataLoading, setDataLoading] = useState(true);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [childProfiles, setChildProfiles] = useState<ChildProfile[]>([]);
@@ -168,80 +191,17 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [profile?.darkMode]);
 
-  const clearLocalState = useCallback(() => {
-    setProfile(null);
-    setChildProfiles([]);
-    setPhases([]);
-    setTasks([]);
-    setWellnessCheckIns([]);
-    setSleepLogs([]);
-    setCaffeineLogs([]);
-    setMealPlans([]);
-    setGroceryItems([]);
-    setMenstrualCycles([]);
-    setChildRoutines([]);
-    setNotes([]);
-    setReminders([]);
-    setWeeklyReviews([]);
-    setBackupRecords([]);
-    setAccessDeniedMessage(null);
-    document.documentElement.classList.remove('dark');
-  }, []);
-
-  const loadForUser = useCallback(async (u: User) => {
+  const loadFromDevice = useCallback(async () => {
     setDataLoading(true);
-    setAccessDeniedMessage(null);
     try {
-      let existingProfile = await getUserProfile(u.uid);
+      await requestPersistentDeviceStorage();
+      let existingProfile = await getLocalProfile();
       if (!existingProfile) {
-        const defaultName = u.displayName?.split(' ')[0] || 'Friend';
-        existingProfile = await createUserProfile(u.uid, {
-          preferredName: defaultName,
-          email: u.email || '',
-          language: 'en',
-          timezone: 'Asia/Kolkata',
-          currency: 'INR',
-          weightUnit: 'kg',
-          heightUnit: 'cm',
-          dietaryPreference: 'Vegetarian',
-          transformationStartDate: toISODate(),
-          onboardingCompleted: false,
-          selectedGoals: [],
-          currentSleepBedtime: '23:30',
-          targetSleepBedtime: '22:30',
-          sleepAdjustmentPace: '15 min earlier each week',
-          caffeineCutoffTime: '15:00',
-          caffeineDailyTarget: 2,
-          currentEnergyMode: 'normal',
-          dashboardCardOrder: DEFAULT_DASHBOARD_CARDS,
-          hiddenDashboardCards: [],
-          hiddenModules: [],
-          favoriteModules: ['sleep', 'caffeine', 'nutrition'],
-          quietHoursStart: '22:00',
-          quietHoursEnd: '07:00',
-          neutralLockScreenNotifications: true,
-          cycleAwarePlanningConsent: false,
-          aiCoachingConsent: false,
-          approvedEmails: [],
-          darkMode: false,
-          week1ConfirmedIds: [],
-        });
+        existingProfile = await saveLocalProfile(createDefaultLocalProfile());
       }
-
-      // Check optional private approved account list
-      if (
-        existingProfile.approvedEmails &&
-        existingProfile.approvedEmails.length > 0 &&
-        u.email &&
-        !existingProfile.approvedEmails.map((e) => e.toLowerCase()).includes(u.email.toLowerCase())
-      ) {
-        setAccessDeniedMessage('This account is not on the approved private family access list.');
-        setDataLoading(false);
-        return;
-      }
-
       setProfile(existingProfile);
-      const data = await loadAllUserCollections(u.uid);
+
+      const data = await loadAllLocalCollections();
       setChildProfiles(data.childProfiles);
       setPhases(data.phases);
       setTasks(data.tasks);
@@ -256,69 +216,32 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       setReminders(data.reminders);
       setWeeklyReviews(data.weeklyReviews);
       setBackupRecords(data.backupRecords);
-    } catch (err) {
+    } catch {
       showToast({
-        text: 'Could not load your saved data. Please check your connection and try again.',
+        text: 'Could not read local device storage. Please check browser storage permissions.',
         tone: 'error',
-        retryAction: () => loadForUser(u),
+        retryAction: () => loadFromDevice(),
       });
-      throw err;
     } finally {
       setDataLoading(false);
     }
   }, [showToast]);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
-      if (firebaseUser) {
-        loadForUser(firebaseUser).catch(() => {
-          // Handled via toast
-        });
-      } else {
-        clearLocalState();
-      }
-    });
-    return unsub;
-  }, [loadForUser, clearLocalState]);
+    loadFromDevice();
+  }, [loadFromDevice]);
 
   const refreshAllData = useCallback(async () => {
-    if (!user) return;
-    await loadForUser(user);
-  }, [user, loadForUser]);
-
-  const signOutAndClear = useCallback(async () => {
-    await signOutUser();
-    clearLocalState();
-    try {
-      sessionStorage.clear();
-    } catch {
-      // Ignore storage access restrictions
-    }
-  }, [clearLocalState]);
-
-  const requireUid = useCallback(() => {
-    if (!user?.uid) throw new Error('Please sign in to save your changes.');
-    return user.uid;
-  }, [user]);
+    await loadFromDevice();
+  }, [loadFromDevice]);
 
   const saveProfilePatch = useCallback(
     async (patch: Partial<UserProfile>) => {
-      const uid = requireUid();
-      try {
-        await updateUserProfile(uid, patch);
-        setProfile((prev) => (prev ? { ...prev, ...patch } : prev));
-      } catch (err) {
-        showToast({
-          text: 'Could not save your preferences.',
-          tone: 'error',
-          retryAction: () => saveProfilePatch(patch),
-        });
-        throw err;
-      }
+      const base = profile || createDefaultLocalProfile();
+      const updated = await saveLocalProfile({ ...base, ...patch });
+      setProfile(updated);
     },
-    [requireUid, showToast]
+    [profile]
   );
 
   const completeOnboarding = useCallback(
@@ -327,64 +250,82 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       childrenList: Omit<ChildProfile, 'ownerId' | 'createdAt' | 'updatedAt'>[],
       confirmedWeek1Ids: string[]
     ) => {
-      const uid = requireUid();
       const startDate = profileData.transformationStartDate || toISODate();
+      const now = new Date().toISOString();
 
-      // Create starter 7 phases and Week 1 + 7-day plan tasks if none exist yet
       if (phases.length === 0) {
-        const starterPhases = createInitialSevenPhases(uid, startDate);
-        await batchCreateSubDocs<TransformationPhase>(uid, 'phases', starterPhases);
-        setPhases(starterPhases as TransformationPhase[]);
+        const starterPhases = createInitialSevenPhases(LOCAL_OWNER_ID, startDate).map((p) => ({
+          ...p,
+          createdAt: now,
+          updatedAt: now,
+        })) as TransformationPhase[];
+        await saveCollection('phases', starterPhases);
+        setPhases(starterPhases);
       }
 
       if (tasks.length === 0) {
-        const starterTasks = createInitialTasks(uid, startDate, confirmedWeek1Ids);
-        await batchCreateSubDocs<TaskRecord>(uid, 'tasks', starterTasks);
-        setTasks(starterTasks as TaskRecord[]);
+        const starterTasks = createInitialTasks(LOCAL_OWNER_ID, startDate, confirmedWeek1Ids).map(
+          (t) => ({
+            ...t,
+            createdAt: now,
+            updatedAt: now,
+          })
+        ) as TaskRecord[];
+        await saveCollection('tasks', starterTasks);
+        setTasks(starterTasks);
       }
 
       if (childrenList.length > 0 && childProfiles.length === 0) {
-        const withOwner = childrenList.map((c) => ({ ...c, ownerId: uid }));
-        await batchCreateSubDocs<ChildProfile>(uid, 'childProfiles', withOwner);
-        setChildProfiles(withOwner as ChildProfile[]);
+        const withOwner = childrenList.map((c) => ({
+          ...c,
+          ownerId: LOCAL_OWNER_ID,
+          createdAt: now,
+          updatedAt: now,
+        })) as ChildProfile[];
+        await saveCollection('childProfiles', withOwner);
+        setChildProfiles(withOwner);
       }
 
-      const finalPatch: Partial<UserProfile> = {
+      await saveProfilePatch({
         ...profileData,
         transformationStartDate: startDate,
         week1ConfirmedIds: confirmedWeek1Ids,
         onboardingCompleted: true,
-      };
-      await updateUserProfile(uid, finalPatch);
-      setProfile((prev) => (prev ? { ...prev, ...finalPatch } : prev));
-      showToast({ text: 'Your personal life reset journey is ready.', tone: 'success' });
+      });
+      showToast({ text: 'Your personal life reset journey is saved on this device.', tone: 'success' });
     },
-    [requireUid, phases.length, tasks.length, childProfiles.length, showToast]
+    [phases.length, tasks.length, childProfiles.length, saveProfilePatch, showToast]
   );
 
   const upsertTodayWellness = useCallback(
     async (patch: Partial<WellnessCheckIn>, date: string = toISODate()): Promise<WellnessCheckIn> => {
-      const uid = requireUid();
+      const now = new Date().toISOString();
       const existing = wellnessCheckIns.find((w) => w.date === date);
+      let updatedItem: WellnessCheckIn;
+      let nextList: WellnessCheckIn[];
+
       if (existing) {
-        await updateSubDoc<WellnessCheckIn>(uid, 'wellnessCheckIns', existing.id, patch);
-        const updated = { ...existing, ...patch };
-        setWellnessCheckIns((prev) => prev.map((w) => (w.id === existing.id ? updated : w)));
-        return updated;
+        updatedItem = { ...existing, ...patch, updatedAt: now };
+        nextList = wellnessCheckIns.map((w) => (w.id === existing.id ? updatedItem : w));
       } else {
-        const id = `wl_${date.replace(/-/g, '')}`;
-        const created = await createSubDoc<WellnessCheckIn>(uid, 'wellnessCheckIns', {
-          id,
+        updatedItem = stripUndefined({
+          id: `wl_${date.replace(/-/g, '')}`,
+          ownerId: LOCAL_OWNER_ID,
           date,
           energyMode: patch.energyMode || profile?.currentEnergyMode || 'normal',
           ...patch,
           version: 1,
-        });
-        setWellnessCheckIns((prev) => [created, ...prev].sort((a, b) => b.date.localeCompare(a.date)));
-        return created;
+          createdAt: now,
+          updatedAt: now,
+        } as Record<string, unknown>) as unknown as WellnessCheckIn;
+        nextList = [updatedItem, ...wellnessCheckIns].sort((a, b) => b.date.localeCompare(a.date));
       }
+
+      await saveCollection('wellnessCheckIns', nextList);
+      setWellnessCheckIns(nextList);
+      return updatedItem;
     },
-    [requireUid, wellnessCheckIns, profile?.currentEnergyMode]
+    [wellnessCheckIns, profile?.currentEnergyMode]
   );
 
   const setEnergyMode = useCallback(
@@ -402,98 +343,108 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Child profiles
   const addChildProfile = useCallback(
     async (item: Omit<ChildProfile, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<ChildProfile>(uid, 'childProfiles', {
+      const now = new Date().toISOString();
+      const created: ChildProfile = {
         ...item,
         id: makeSafeId('child'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setChildProfiles((prev) => [...prev, created]);
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...childProfiles, created];
+      await saveCollection('childProfiles', next);
+      setChildProfiles(next);
       showToast({ text: `${created.name}'s profile saved.`, tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [childProfiles, showToast]
   );
 
   const updateChildProfile = useCallback(
     async (id: string, patch: Partial<ChildProfile>) => {
-      const uid = requireUid();
-      await updateSubDoc<ChildProfile>(uid, 'childProfiles', id, patch);
-      setChildProfiles((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+      const now = new Date().toISOString();
+      const next = childProfiles.map((c) => (c.id === id ? { ...c, ...patch, updatedAt: now } : c));
+      await saveCollection('childProfiles', next);
+      setChildProfiles(next);
       showToast({ text: 'Child profile updated.', tone: 'success' });
     },
-    [requireUid, showToast]
+    [childProfiles, showToast]
   );
 
   const deleteChildProfile = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'childProfiles', id);
-      setChildProfiles((prev) => prev.filter((c) => c.id !== id));
+      const next = childProfiles.filter((c) => c.id !== id);
+      await saveCollection('childProfiles', next);
+      setChildProfiles(next);
       showToast({ text: 'Child profile removed.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [childProfiles, showToast]
   );
 
   // Phases
   const updatePhase = useCallback(
     async (id: string, patch: Partial<TransformationPhase>) => {
-      const uid = requireUid();
-      await updateSubDoc<TransformationPhase>(uid, 'phases', id, patch);
-      setPhases((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+      const now = new Date().toISOString();
+      const next = phases.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: now } : p));
+      await saveCollection('phases', next);
+      setPhases(next);
       showToast({ text: 'Roadmap phase saved.', tone: 'success' });
     },
-    [requireUid, showToast]
+    [phases, showToast]
   );
 
   // Tasks (Unified Single Source of Truth)
   const addTask = useCallback(
     async (item: Omit<TaskRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<TaskRecord>(uid, 'tasks', {
+      const now = new Date().toISOString();
+      const created: TaskRecord = {
         ...item,
         id: makeSafeId('task'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setTasks((prev) => [...prev, created].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999)));
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...tasks, created].sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+      await saveCollection('tasks', next);
+      setTasks(next);
       showToast({ text: 'Task saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [tasks, showToast]
   );
 
   const updateTask = useCallback(
     async (id: string, patch: Partial<TaskRecord>, withUndoLabel?: string) => {
-      const uid = requireUid();
       const previous = tasks.find((t) => t.id === id);
-      await updateSubDoc<TaskRecord>(uid, 'tasks', id, patch);
-      setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+      const now = new Date().toISOString();
+      const next = tasks.map((t) => (t.id === id ? { ...t, ...patch, updatedAt: now } : t));
+      await saveCollection('tasks', next);
+      setTasks(next);
       if (withUndoLabel && previous) {
         showToast({
           text: withUndoLabel,
           tone: 'success',
           undoAction: async () => {
-            await updateSubDoc<TaskRecord>(uid, 'tasks', id, {
-              status: previous.status,
-              completedAt: previous.completedAt || '',
-              skipReason: previous.skipReason || '',
-            });
-            setTasks((prev) => prev.map((t) => (t.id === id ? previous : t)));
+            const reverted = next.map((t) => (t.id === id ? previous : t));
+            await saveCollection('tasks', reverted);
+            setTasks(reverted);
           },
         });
       }
     },
-    [requireUid, tasks, showToast]
+    [tasks, showToast]
   );
 
   const deleteTask = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'tasks', id);
-      setTasks((prev) => prev.filter((t) => t.id !== id));
+      const next = tasks.filter((t) => t.id !== id);
+      await saveCollection('tasks', next);
+      setTasks(next);
       showToast({ text: 'Task deleted.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [tasks, showToast]
   );
 
   const toggleTaskComplete = useCallback(
@@ -512,131 +463,167 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
   // Sleep logs
   const addSleepLog = useCallback(
     async (item: Omit<SleepLog, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<SleepLog>(uid, 'sleepLogs', {
+      const now = new Date().toISOString();
+      const created: SleepLog = {
         ...item,
         id: makeSafeId('sleep'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setSleepLogs((prev) => [created, ...prev].sort((a, b) => b.date.localeCompare(a.date)));
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...sleepLogs].sort((a, b) => b.date.localeCompare(a.date));
+      await saveCollection('sleepLogs', next);
+      setSleepLogs(next);
       showToast({ text: 'Sleep log saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [sleepLogs, showToast]
   );
 
   const updateSleepLog = useCallback(
     async (id: string, patch: Partial<SleepLog>) => {
-      const uid = requireUid();
-      await updateSubDoc<SleepLog>(uid, 'sleepLogs', id, patch);
-      setSleepLogs((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+      const now = new Date().toISOString();
+      const next = sleepLogs.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: now } : s));
+      await saveCollection('sleepLogs', next);
+      setSleepLogs(next);
       showToast({ text: 'Sleep log updated.', tone: 'success' });
     },
-    [requireUid, showToast]
+    [sleepLogs, showToast]
   );
 
   const deleteSleepLog = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'sleepLogs', id);
-      setSleepLogs((prev) => prev.filter((s) => s.id !== id));
+      const next = sleepLogs.filter((s) => s.id !== id);
+      await saveCollection('sleepLogs', next);
+      setSleepLogs(next);
       showToast({ text: 'Sleep log removed.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [sleepLogs, showToast]
   );
 
   // Caffeine logs
   const addCaffeineLog = useCallback(
     async (item: Omit<CaffeineLog, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<CaffeineLog>(uid, 'caffeineLogs', {
+      const now = new Date().toISOString();
+      const created: CaffeineLog = {
         ...item,
         id: makeSafeId('caf'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setCaffeineLogs((prev) =>
-        [created, ...prev].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`))
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...caffeineLogs].sort((a, b) =>
+        `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)
       );
+      await saveCollection('caffeineLogs', next);
+      setCaffeineLogs(next);
       showToast({ text: 'Caffeine entry saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [caffeineLogs, showToast]
   );
 
   const deleteCaffeineLog = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'caffeineLogs', id);
-      setCaffeineLogs((prev) => prev.filter((c) => c.id !== id));
+      const next = caffeineLogs.filter((c) => c.id !== id);
+      await saveCollection('caffeineLogs', next);
+      setCaffeineLogs(next);
       showToast({ text: 'Caffeine entry removed.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [caffeineLogs, showToast]
   );
 
   // Meals & Grocery
   const addMealPlanItem = useCallback(
     async (item: Omit<MealPlanItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<MealPlanItem>(uid, 'mealPlans', {
+      const now = new Date().toISOString();
+      const created: MealPlanItem = {
         ...item,
         id: makeSafeId('meal'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setMealPlans((prev) => [...prev, created]);
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...mealPlans, created];
+      await saveCollection('mealPlans', next);
+      setMealPlans(next);
       showToast({ text: 'Meal saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [mealPlans, showToast]
   );
 
   const addMealPlanBatch = useCallback(
     async (items: Omit<MealPlanItem, 'createdAt' | 'updatedAt'>[]) => {
-      const uid = requireUid();
-      await batchCreateSubDocs<MealPlanItem>(uid, 'mealPlans', items);
-      setMealPlans((prev) => [...prev, ...(items as MealPlanItem[])]);
+      const now = new Date().toISOString();
+      const stamped = items.map((m) => ({
+        ...m,
+        ownerId: LOCAL_OWNER_ID,
+        createdAt: now,
+        updatedAt: now,
+      })) as MealPlanItem[];
+      const next = [...mealPlans, ...stamped];
+      await saveCollection('mealPlans', next);
+      setMealPlans(next);
       showToast({ text: `Added ${items.length} planned meals.`, tone: 'success' });
     },
-    [requireUid, showToast]
+    [mealPlans, showToast]
   );
 
   const updateMealPlanItem = useCallback(
     async (id: string, patch: Partial<MealPlanItem>) => {
-      const uid = requireUid();
-      await updateSubDoc<MealPlanItem>(uid, 'mealPlans', id, patch);
-      setMealPlans((prev) => prev.map((m) => (m.id === id ? { ...m, ...patch } : m)));
+      const now = new Date().toISOString();
+      const next = mealPlans.map((m) => (m.id === id ? { ...m, ...patch, updatedAt: now } : m));
+      await saveCollection('mealPlans', next);
+      setMealPlans(next);
     },
-    [requireUid]
+    [mealPlans]
   );
 
   const deleteMealPlanItem = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'mealPlans', id);
-      setMealPlans((prev) => prev.filter((m) => m.id !== id));
+      const next = mealPlans.filter((m) => m.id !== id);
+      await saveCollection('mealPlans', next);
+      setMealPlans(next);
       showToast({ text: 'Meal removed.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [mealPlans, showToast]
   );
 
   const addGroceryItem = useCallback(
     async (item: Omit<GroceryItem, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<GroceryItem>(uid, 'groceryItems', {
+      const now = new Date().toISOString();
+      const created: GroceryItem = {
         ...item,
         id: makeSafeId('groc'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setGroceryItems((prev) => [...prev, created]);
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...groceryItems, created];
+      await saveCollection('groceryItems', next);
+      setGroceryItems(next);
       return created;
     },
-    [requireUid]
+    [groceryItems]
   );
 
   const addGroceryBatch = useCallback(
     async (items: Omit<GroceryItem, 'createdAt' | 'updatedAt'>[]) => {
-      const uid = requireUid();
-      await batchCreateSubDocs<GroceryItem>(uid, 'groceryItems', items);
-      setGroceryItems((prev) => [...prev, ...(items as GroceryItem[])]);
+      const now = new Date().toISOString();
+      const stamped = items.map((g) => ({
+        ...g,
+        ownerId: LOCAL_OWNER_ID,
+        createdAt: now,
+        updatedAt: now,
+      })) as GroceryItem[];
+      const next = [...groceryItems, ...stamped];
+      await saveCollection('groceryItems', next);
+      setGroceryItems(next);
       showToast({
         text: items.length
           ? `Added ${items.length} new grocery items (duplicates skipped).`
@@ -644,262 +631,295 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         tone: 'success',
       });
     },
-    [requireUid, showToast]
+    [groceryItems, showToast]
   );
 
   const updateGroceryItem = useCallback(
     async (id: string, patch: Partial<GroceryItem>) => {
-      const uid = requireUid();
-      await updateSubDoc<GroceryItem>(uid, 'groceryItems', id, patch);
-      setGroceryItems((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+      const now = new Date().toISOString();
+      const next = groceryItems.map((g) => (g.id === id ? { ...g, ...patch, updatedAt: now } : g));
+      await saveCollection('groceryItems', next);
+      setGroceryItems(next);
     },
-    [requireUid]
+    [groceryItems]
   );
 
   const deleteGroceryItem = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'groceryItems', id);
-      setGroceryItems((prev) => prev.filter((g) => g.id !== id));
+      const next = groceryItems.filter((g) => g.id !== id);
+      await saveCollection('groceryItems', next);
+      setGroceryItems(next);
     },
-    [requireUid]
+    [groceryItems]
   );
 
   // Menstrual cycles
   const addMenstrualCycle = useCallback(
     async (item: Omit<MenstrualCycle, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<MenstrualCycle>(uid, 'menstrualCycles', {
+      const now = new Date().toISOString();
+      const created: MenstrualCycle = {
         ...item,
         privateOnly: true,
         id: makeSafeId('cyc'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setMenstrualCycles((prev) =>
-        [created, ...prev].sort((a, b) => b.startDate.localeCompare(a.startDate))
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...menstrualCycles].sort((a, b) =>
+        b.startDate.localeCompare(a.startDate)
       );
-      showToast({ text: 'Private cycle record saved.', tone: 'success' });
+      await saveCollection('menstrualCycles', next);
+      setMenstrualCycles(next);
+      showToast({ text: 'Private cycle record saved locally.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [menstrualCycles, showToast]
   );
 
   const updateMenstrualCycle = useCallback(
     async (id: string, patch: Partial<MenstrualCycle>) => {
-      const uid = requireUid();
-      await updateSubDoc<MenstrualCycle>(uid, 'menstrualCycles', id, {
-        ...patch,
-        privateOnly: true,
-      });
-      setMenstrualCycles((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+      const now = new Date().toISOString();
+      const next = menstrualCycles.map((c) =>
+        c.id === id ? { ...c, ...patch, privateOnly: true as const, updatedAt: now } : c
+      );
+      await saveCollection('menstrualCycles', next);
+      setMenstrualCycles(next);
       showToast({ text: 'Cycle record updated.', tone: 'success' });
     },
-    [requireUid, showToast]
+    [menstrualCycles, showToast]
   );
 
   const deleteMenstrualCycle = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'menstrualCycles', id);
-      setMenstrualCycles((prev) => prev.filter((c) => c.id !== id));
+      const next = menstrualCycles.filter((c) => c.id !== id);
+      await saveCollection('menstrualCycles', next);
+      setMenstrualCycles(next);
       showToast({ text: 'Cycle record deleted.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [menstrualCycles, showToast]
   );
 
   // Child routines
   const upsertChildRoutine = useCallback(
     async (childId: string, date: string, patch: Partial<ChildRoutineRecord>) => {
-      const uid = requireUid();
+      const now = new Date().toISOString();
       const existing = childRoutines.find((r) => r.childId === childId && r.date === date);
+      let updatedItem: ChildRoutineRecord;
+      let nextList: ChildRoutineRecord[];
+
       if (existing) {
-        await updateSubDoc<ChildRoutineRecord>(uid, 'childRoutines', existing.id, patch);
-        const updated = { ...existing, ...patch };
-        setChildRoutines((prev) => prev.map((r) => (r.id === existing.id ? updated : r)));
-        return updated;
+        updatedItem = { ...existing, ...patch, updatedAt: now };
+        nextList = childRoutines.map((r) => (r.id === existing.id ? updatedItem : r));
       } else {
-        const id = `cr_${childId.slice(0, 16)}_${date.replace(/-/g, '')}`;
-        const created = await createSubDoc<ChildRoutineRecord>(uid, 'childRoutines', {
-          id,
+        updatedItem = {
+          id: `cr_${childId.slice(0, 16)}_${date.replace(/-/g, '')}`,
+          ownerId: LOCAL_OWNER_ID,
           childId,
           date,
           completedItems: patch.completedItems || [],
           ...patch,
           version: 1,
-        });
-        setChildRoutines((prev) => [created, ...prev]);
-        return created;
+          createdAt: now,
+          updatedAt: now,
+        };
+        nextList = [updatedItem, ...childRoutines];
       }
+
+      await saveCollection('childRoutines', nextList);
+      setChildRoutines(nextList);
+      return updatedItem;
     },
-    [requireUid, childRoutines]
+    [childRoutines]
   );
 
   // Notes
   const addNote = useCallback(
     async (item: Omit<NoteRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<NoteRecord>(uid, 'notes', {
+      const now = new Date().toISOString();
+      const created: NoteRecord = {
         ...item,
         privateOnly: true,
         id: makeSafeId('note'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setNotes((prev) =>
-        [created, ...prev].sort(
-          (a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date)
-        )
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...notes].sort(
+        (a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date)
       );
-      showToast({ text: 'Private note saved.', tone: 'success' });
+      await saveCollection('notes', next);
+      setNotes(next);
+      showToast({ text: 'Private note saved locally.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [notes, showToast]
   );
 
   const updateNote = useCallback(
     async (id: string, patch: Partial<NoteRecord>) => {
-      const uid = requireUid();
-      await updateSubDoc<NoteRecord>(uid, 'notes', id, { ...patch, privateOnly: true });
-      setNotes((prev) =>
-        prev
-          .map((n) => (n.id === id ? { ...n, ...patch } : n))
-          .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date))
-      );
+      const now = new Date().toISOString();
+      const next = notes
+        .map((n) =>
+          n.id === id ? { ...n, ...patch, privateOnly: true as const, updatedAt: now } : n
+        )
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.date.localeCompare(a.date));
+      await saveCollection('notes', next);
+      setNotes(next);
     },
-    [requireUid]
+    [notes]
   );
 
   const deleteNote = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'notes', id);
-      setNotes((prev) => prev.filter((n) => n.id !== id));
+      const next = notes.filter((n) => n.id !== id);
+      await saveCollection('notes', next);
+      setNotes(next);
       showToast({ text: 'Note deleted.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [notes, showToast]
   );
 
   // Reminders
   const addReminder = useCallback(
     async (item: Omit<ReminderRecord, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<ReminderRecord>(uid, 'reminders', {
+      const now = new Date().toISOString();
+      const created: ReminderRecord = {
         ...item,
         id: makeSafeId('rem'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setReminders((prev) =>
-        [...prev, created].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...reminders, created].sort((a, b) =>
+        `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)
       );
+      await saveCollection('reminders', next);
+      setReminders(next);
       showToast({ text: 'Reminder saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [reminders, showToast]
   );
 
   const updateReminder = useCallback(
     async (id: string, patch: Partial<ReminderRecord>) => {
-      const uid = requireUid();
-      await updateSubDoc<ReminderRecord>(uid, 'reminders', id, patch);
-      setReminders((prev) => prev.map((r) => (r.id === id ? { ...r, ...patch } : r)));
+      const now = new Date().toISOString();
+      const next = reminders.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: now } : r));
+      await saveCollection('reminders', next);
+      setReminders(next);
     },
-    [requireUid]
+    [reminders]
   );
 
   const deleteReminder = useCallback(
     async (id: string) => {
-      const uid = requireUid();
-      await deleteSubDoc(uid, 'reminders', id);
-      setReminders((prev) => prev.filter((r) => r.id !== id));
+      const next = reminders.filter((r) => r.id !== id);
+      await saveCollection('reminders', next);
+      setReminders(next);
       showToast({ text: 'Reminder deleted.', tone: 'info' });
     },
-    [requireUid, showToast]
+    [reminders, showToast]
   );
 
   // Weekly Reviews
   const addWeeklyReview = useCallback(
     async (item: Omit<WeeklyReview, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<WeeklyReview>(uid, 'weeklyReviews', {
+      const now = new Date().toISOString();
+      const created: WeeklyReview = {
         ...item,
         id: makeSafeId('rev'),
+        ownerId: LOCAL_OWNER_ID,
         version: 1,
-      });
-      setWeeklyReviews((prev) => [created, ...prev]);
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [created, ...weeklyReviews];
+      await saveCollection('weeklyReviews', next);
+      setWeeklyReviews(next);
       showToast({ text: 'Progress review saved.', tone: 'success' });
       return created;
     },
-    [requireUid, showToast]
+    [weeklyReviews, showToast]
   );
 
   // Backup audit log
   const logBackupAction = useCallback(
     async (item: Omit<BackupRecord, 'id' | 'ownerId' | 'createdAt'>) => {
-      const uid = requireUid();
-      const created = await createSubDoc<BackupRecord>(uid, 'backupRecords', {
+      const created: BackupRecord = {
         ...item,
         id: makeSafeId('bkp'),
-      });
-      setBackupRecords((prev) => [created, ...prev]);
+        ownerId: LOCAL_OWNER_ID,
+        createdAt: new Date().toISOString(),
+      };
+      const next = [created, ...backupRecords].slice(0, 50);
+      await saveCollection('backupRecords', next);
+      setBackupRecords(next);
     },
-    [requireUid]
+    [backupRecords]
   );
 
   // Restore from versioned JSON backup
   const restoreFromBundle = useCallback(
     async (bundle: AppDataBundle, mode: 'merge' | 'replace') => {
-      const uid = requireUid();
       let imported = 0;
       let skippedDuplicates = 0;
+      const now = new Date().toISOString();
 
-      const entries: {
-        sub: SubcollectionName;
-        incoming: { id: string }[];
-        existingIds: Set<string>;
-      }[] = [
-        { sub: 'childProfiles', incoming: bundle.childProfiles || [], existingIds: new Set(childProfiles.map((x) => x.id)) },
-        { sub: 'phases', incoming: bundle.phases || [], existingIds: new Set(phases.map((x) => x.id)) },
-        { sub: 'tasks', incoming: bundle.tasks || [], existingIds: new Set(tasks.map((x) => x.id)) },
-        { sub: 'wellnessCheckIns', incoming: bundle.wellnessCheckIns || [], existingIds: new Set(wellnessCheckIns.map((x) => x.id)) },
-        { sub: 'sleepLogs', incoming: bundle.sleepLogs || [], existingIds: new Set(sleepLogs.map((x) => x.id)) },
-        { sub: 'caffeineLogs', incoming: bundle.caffeineLogs || [], existingIds: new Set(caffeineLogs.map((x) => x.id)) },
-        { sub: 'mealPlans', incoming: bundle.mealPlans || [], existingIds: new Set(mealPlans.map((x) => x.id)) },
-        { sub: 'groceryItems', incoming: bundle.groceryItems || [], existingIds: new Set(groceryItems.map((x) => x.id)) },
-        { sub: 'menstrualCycles', incoming: bundle.menstrualCycles || [], existingIds: new Set(menstrualCycles.map((x) => x.id)) },
-        { sub: 'childRoutines', incoming: bundle.childRoutines || [], existingIds: new Set(childRoutines.map((x) => x.id)) },
-        { sub: 'notes', incoming: bundle.notes || [], existingIds: new Set(notes.map((x) => x.id)) },
-        { sub: 'reminders', incoming: bundle.reminders || [], existingIds: new Set(reminders.map((x) => x.id)) },
-        { sub: 'weeklyReviews', incoming: bundle.weeklyReviews || [], existingIds: new Set(weeklyReviews.map((x) => x.id)) },
-      ];
-
-      for (const entry of entries) {
-        if (mode === 'replace') {
-          await clearSubcollection(uid, entry.sub);
-        }
-        const toWrite: Record<string, unknown>[] = [];
-        for (const rec of entry.incoming) {
+      const mergeList = <T extends { id: string }>(
+        sub: LocalCollectionName,
+        existing: T[],
+        incoming: T[]
+      ): T[] => {
+        const base = mode === 'replace' ? [] : [...existing];
+        const existingIds = new Set(base.map((x) => x.id));
+        for (const rec of incoming || []) {
           if (!rec || typeof rec !== 'object' || !rec.id) continue;
-          if (mode === 'merge' && entry.existingIds.has(rec.id)) {
+          if (mode === 'merge' && existingIds.has(rec.id)) {
             skippedDuplicates += 1;
             continue;
           }
-          const copy = { ...rec } as Record<string, unknown>;
-          delete copy.createdAt;
-          delete copy.updatedAt;
-          copy.ownerId = uid;
-          if (entry.sub === 'menstrualCycles' || entry.sub === 'notes') {
+          const copy = {
+            ...rec,
+            ownerId: LOCAL_OWNER_ID,
+            updatedAt: now,
+          } as Record<string, unknown>;
+          if (sub === 'menstrualCycles' || sub === 'notes') {
             copy.privateOnly = true;
           }
-          toWrite.push(copy);
+          base.push(copy as unknown as T);
+          existingIds.add(rec.id);
+          imported += 1;
         }
-        if (toWrite.length > 0) {
-          await batchCreateSubDocs(uid, entry.sub, toWrite as { id: string; ownerId: string }[]);
-          imported += toWrite.length;
-        }
-      }
+        return base;
+      };
+
+      await Promise.all([
+        saveCollection('childProfiles', mergeList('childProfiles', childProfiles, bundle.childProfiles || [])),
+        saveCollection('phases', mergeList('phases', phases, bundle.phases || [])),
+        saveCollection('tasks', mergeList('tasks', tasks, bundle.tasks || [])),
+        saveCollection('wellnessCheckIns', mergeList('wellnessCheckIns', wellnessCheckIns, bundle.wellnessCheckIns || [])),
+        saveCollection('sleepLogs', mergeList('sleepLogs', sleepLogs, bundle.sleepLogs || [])),
+        saveCollection('caffeineLogs', mergeList('caffeineLogs', caffeineLogs, bundle.caffeineLogs || [])),
+        saveCollection('mealPlans', mergeList('mealPlans', mealPlans, bundle.mealPlans || [])),
+        saveCollection('groceryItems', mergeList('groceryItems', groceryItems, bundle.groceryItems || [])),
+        saveCollection('menstrualCycles', mergeList('menstrualCycles', menstrualCycles, bundle.menstrualCycles || [])),
+        saveCollection('childRoutines', mergeList('childRoutines', childRoutines, bundle.childRoutines || [])),
+        saveCollection('notes', mergeList('notes', notes, bundle.notes || [])),
+        saveCollection('reminders', mergeList('reminders', reminders, bundle.reminders || [])),
+        saveCollection('weeklyReviews', mergeList('weeklyReviews', weeklyReviews, bundle.weeklyReviews || [])),
+      ]);
 
       if (bundle.profile) {
-        const { ownerId: _o, createdAt: _c, updatedAt: _u, ...safeProfilePatch } = bundle.profile;
-        await updateUserProfile(uid, safeProfilePatch);
+        const base = profile || createDefaultLocalProfile();
+        await saveLocalProfile({
+          ...base,
+          ...bundle.profile,
+          ownerId: LOCAL_OWNER_ID,
+          onboardingCompleted: true,
+        });
       }
 
       await logBackupAction({
@@ -910,7 +930,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         summary: `${mode === 'replace' ? 'Replaced' : 'Merged'} ${imported} records (${skippedDuplicates} duplicates skipped).`,
       });
 
-      await refreshAllData();
+      await loadFromDevice();
       showToast({
         text: `Restore complete: ${imported} records imported${skippedDuplicates ? `, ${skippedDuplicates} duplicates skipped` : ''}.`,
         tone: 'success',
@@ -918,7 +938,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { imported, skippedDuplicates };
     },
     [
-      requireUid,
+      profile,
       childProfiles,
       phases,
       tasks,
@@ -933,23 +953,21 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       reminders,
       weeklyReviews,
       logBackupAction,
-      refreshAllData,
+      loadFromDevice,
       showToast,
     ]
   );
 
-  const deleteAccountAndData = useCallback(async () => {
-    const uid = requireUid();
-    await deleteAllUserData(uid);
-    await signOutAndClear();
-  }, [requireUid, signOutAndClear]);
+  const deleteAllLocalData = useCallback(async () => {
+    await clearAllLocalData();
+    document.documentElement.classList.remove('dark');
+    await loadFromDevice();
+    showToast({ text: 'All local device data has been cleared.', tone: 'info' });
+  }, [loadFromDevice, showToast]);
 
   const value = useMemo<AppDataContextValue>(
     () => ({
-      authReady,
-      user,
       dataLoading,
-      accessDeniedMessage,
       profile,
       childProfiles,
       phases,
@@ -969,7 +987,6 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       showToast,
       refreshAllData,
-      signOutAndClear,
       saveProfilePatch,
       completeOnboarding,
       setEnergyMode,
@@ -1008,13 +1025,10 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addWeeklyReview,
       logBackupAction,
       restoreFromBundle,
-      deleteAccountAndData,
+      deleteAllLocalData,
     }),
     [
-      authReady,
-      user,
       dataLoading,
-      accessDeniedMessage,
       profile,
       childProfiles,
       phases,
@@ -1034,7 +1048,6 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       dismissToast,
       showToast,
       refreshAllData,
-      signOutAndClear,
       saveProfilePatch,
       completeOnboarding,
       setEnergyMode,
@@ -1073,7 +1086,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       addWeeklyReview,
       logBackupAction,
       restoreFromBundle,
-      deleteAccountAndData,
+      deleteAllLocalData,
     ]
   );
 

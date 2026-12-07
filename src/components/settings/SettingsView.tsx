@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Database,
   Globe,
-  Lock,
-  LogOut,
+  HardDrive,
   Moon,
   Shield,
   Sun,
@@ -12,6 +11,7 @@ import {
   User,
 } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
+import { getLocalStorageEstimate } from '../../services/localStorageService';
 import { PWAInstallButton } from '../common/PWAWidgets';
 import type { HeightUnit, LanguageCode, WeightUnit } from '../../types/models';
 
@@ -34,7 +34,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenExportImport,
 }) => {
   const {
-    user,
     profile,
     childProfiles,
     phases,
@@ -50,8 +49,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     reminders,
     weeklyReviews,
     saveProfilePatch,
-    signOutAndClear,
-    deleteAccountAndData,
+    deleteAllLocalData,
     showToast,
   } = useAppData();
 
@@ -65,15 +63,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [dietaryPreference, setDietaryPreference] = useState(
     profile?.dietaryPreference || 'Vegetarian'
   );
-  const [approvedEmailsRaw, setApprovedEmailsRaw] = useState(
-    (profile?.approvedEmails || []).join(', ')
-  );
+  const [storageInfo, setStorageInfo] = useState<{
+    backend: string;
+    usedKB: number | null;
+  } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Account deletion guard
+  // Local reset / data deletion guard
   const [showDeleteBox, setShowDeleteBox] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    getLocalStorageEstimate()
+      .then((info) => setStorageInfo(info))
+      .catch(() => {
+        // Optional info
+      });
+  }, []);
 
   const hiddenSet = new Set(profile?.hiddenModules || []);
 
@@ -82,10 +89,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (!preferredName.trim()) return;
     setSaving(true);
     try {
-      const approvedEmails = approvedEmailsRaw
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
       await saveProfilePatch({
         preferredName: preferredName.trim(),
         birthDate: birthDate || undefined,
@@ -95,9 +98,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         weightUnit,
         heightUnit,
         dietaryPreference: dietaryPreference.trim() || undefined,
-        approvedEmails,
       });
-      showToast({ text: 'Settings saved.', tone: 'success' });
+      showToast({ text: 'Settings saved on this device.', tone: 'success' });
     } finally {
       setSaving(false);
     }
@@ -145,7 +147,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (deleteConfirmText.trim().toUpperCase() !== 'DELETE') return;
     setDeleting(true);
     try {
-      await deleteAccountAndData();
+      await deleteAllLocalData();
+      setShowDeleteBox(false);
+      setDeleteConfirmText('');
     } finally {
       setDeleting(false);
     }
@@ -158,55 +162,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           Settings &amp; Privacy
         </h1>
         <p className="text-sm text-[#64748B] dark:text-slate-400 mt-0.5">
-          Personal defaults, India-friendly locale settings, privacy consents, and complete control over your data.
+          Open access with 100% on-device mobile storage—no login, no external servers, and full offline backup control.
         </p>
       </div>
 
-      {/* Google Account & Appearance */}
+      {/* On-Device Local Storage & Appearance */}
       <section className="rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 flex items-center justify-center font-bold">
-              {(profile?.preferredName || user?.displayName || 'U').slice(0, 1).toUpperCase()}
+            <div className="w-11 h-11 rounded-2xl bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 flex items-center justify-center">
+              <HardDrive className="w-5 h-5" />
             </div>
             <div>
               <p className="text-sm font-semibold text-[#334155] dark:text-slate-100">
-                {profile?.preferredName || user?.displayName}
+                On-Device Local Storage · {profile?.preferredName || 'Friend'}
               </p>
-              <p className="text-xs text-[#64748B] dark:text-slate-400">
-                Google Account · {user?.email || 'Signed in'}
+              <p className="text-xs text-[#64748B] dark:text-slate-400 tabular-nums">
+                Saved directly on your mobile/browser ({storageInfo?.backend || 'IndexedDB'})
+                {storageInfo?.usedKB ? ` · ~${storageInfo.usedKB} KB used` : ''} · Works offline
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => saveProfilePatch({ darkMode: !profile?.darkMode })}
-              className="min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-xs font-semibold text-[#334155] dark:text-slate-200 inline-flex items-center gap-1.5"
-            >
-              {profile?.darkMode ? (
-                <>
-                  <Sun className="w-4 h-4 text-[#D97706]" /> Switch to Light Mode
-                </>
-              ) : (
-                <>
-                  <Moon className="w-4 h-4 text-[#6366F1]" /> Switch to Dark Mode
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={signOutAndClear}
-              className="min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-semibold text-[#334155] dark:text-slate-200 hover:text-[#DC2626] inline-flex items-center gap-1.5"
-            >
-              <LogOut className="w-4 h-4" /> Sign out
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => saveProfilePatch({ darkMode: !profile?.darkMode })}
+            className="min-h-[44px] px-4 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-[#F8FAFC] dark:bg-slate-950 text-xs font-semibold text-[#334155] dark:text-slate-200 inline-flex items-center gap-1.5"
+          >
+            {profile?.darkMode ? (
+              <>
+                <Sun className="w-4 h-4 text-[#D97706]" /> Switch to Light Mode
+              </>
+            ) : (
+              <>
+                <Moon className="w-4 h-4 text-[#6366F1]" /> Switch to Dark Mode
+              </>
+            )}
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#E2E8F0] dark:border-slate-800">
+        <p className="text-xs text-[#64748B] dark:text-slate-400 bg-[#F8FAFC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 rounded-xl p-3 leading-relaxed">
+          Your personal data stays strictly on this device and is never sent to any external server. Because local browser data is tied to this phone/browser, download a quick JSON or ZIP backup regularly if you plan to switch devices or clear browser data.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
           <PWAInstallButton />
           <button
             type="button"
@@ -328,24 +327,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
 
-        {/* Private Approved Email Allowlist */}
-        <div className="pt-2 border-t border-[#E2E8F0] dark:border-slate-800 space-y-1.5">
-          <label className="block text-xs font-medium text-[#334155] dark:text-slate-200 inline-flex items-center gap-1.5">
-            <Lock className="w-3.5 h-3.5 text-[#0D766E]" />
-            Optional Private Approved Email List (comma-separated)
-          </label>
-          <input
-            type="text"
-            value={approvedEmailsRaw}
-            onChange={(e) => setApprovedEmailsRaw(e.target.value)}
-            placeholder="Leave empty for single-user private access (recommended)"
-            className="w-full min-h-[44px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-[#334155] dark:text-slate-100"
-          />
-          <p className="text-[11px] text-[#64748B] dark:text-slate-400">
-            All records in Cloud Firestore are strictly isolated to your authenticated user ID regardless of this list.
-          </p>
-        </div>
-
         <button
           type="submit"
           disabled={saving}
@@ -420,14 +401,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
       </section>
 
-      {/* Secure Account & Data Deletion */}
+      {/* Clear All Local Data */}
       <section className="rounded-2xl bg-white dark:bg-slate-900 border border-red-200 dark:border-red-900/50 p-5 space-y-3">
         <div className="flex items-center gap-2 text-[#DC2626]">
           <Trash2 className="w-4 h-4" />
-          <h2 className="text-base font-semibold">Delete All Personal Data</h2>
+          <h2 className="text-base font-semibold">Erase All Data on This Device</h2>
         </div>
         <p className="text-xs text-[#64748B] dark:text-slate-400 leading-relaxed">
-          Permanently erases your profile, tasks, sleep, caffeine, nutrition, menstrual records, child profiles, notes, reminders, and reviews from your cloud database, then signs you out.
+          Permanently clears your profile, tasks, sleep, caffeine, nutrition, menstrual records, child profiles, notes, reminders, and reviews from this device&apos;s local storage and resets the app.
         </p>
 
         {!showDeleteBox ? (
@@ -436,7 +417,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             onClick={() => setShowDeleteBox(true)}
             className="min-h-[44px] px-4 rounded-xl border border-red-200 dark:border-red-800 text-xs font-semibold text-[#DC2626] hover:bg-red-50 dark:hover:bg-red-950/30"
           >
-            Request data deletion…
+            Erase local data…
           </button>
         ) : (
           <div className="rounded-xl bg-red-50/70 dark:bg-red-950/30 border border-red-200 dark:border-red-800 p-4 space-y-3">
@@ -457,7 +438,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-[#DC2626] dark:text-red-300 mb-1">
-                Type DELETE to permanently erase all records
+                Type DELETE to permanently erase all local records
               </label>
               <input
                 type="text"
@@ -475,7 +456,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 onClick={handleConfirmDelete}
                 className="min-h-[44px] px-4 rounded-xl bg-[#DC2626] text-white text-xs font-semibold disabled:opacity-40"
               >
-                {deleting ? 'Deleting…' : 'Permanently delete my data'}
+                {deleting ? 'Clearing…' : 'Permanently erase device data'}
               </button>
               <button
                 type="button"

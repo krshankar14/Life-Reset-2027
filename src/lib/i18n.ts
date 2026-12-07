@@ -43,8 +43,6 @@ export interface TranslationSet {
     addNote: string;
     setReminder: string;
     exportPdf: string;
-    signInGoogle: string;
-    signOut: string;
   };
 }
 
@@ -92,8 +90,6 @@ const DICTIONARY: Record<LanguageCode, TranslationSet> = {
       addNote: 'Add note',
       setReminder: 'Set reminder',
       exportPdf: 'Export PDF',
-      signInGoogle: 'Continue with Google',
-      signOut: 'Sign out',
     },
   },
   hi: {
@@ -139,8 +135,6 @@ const DICTIONARY: Record<LanguageCode, TranslationSet> = {
       addNote: 'नोट जोड़ें',
       setReminder: 'रिमाइंडर सेट करें',
       exportPdf: 'PDF निर्यात',
-      signInGoogle: 'Google से जारी रखें',
-      signOut: 'साइन आउट',
     },
   },
   hinglish: {
@@ -186,8 +180,6 @@ const DICTIONARY: Record<LanguageCode, TranslationSet> = {
       addNote: 'Note jodein',
       setReminder: 'Reminder lagayein',
       exportPdf: 'PDF Export',
-      signInGoogle: 'Google se Sign-in karein',
-      signOut: 'Sign out',
     },
   },
 };

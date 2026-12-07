@@ -20,6 +20,7 @@ import {
   makeSafeId,
   toISODate,
 } from '../../lib/utils';
+import { LOCAL_OWNER_ID } from '../../services/localStorageService';
 import type { MealType, QuickAddActionType } from '../../types/models';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -31,7 +32,6 @@ export const NutritionModule: React.FC<{
   ) => void;
 }> = ({ onOpenQuickAdd }) => {
   const {
-    user,
     mealPlans,
     groceryItems,
     wellnessCheckIns,
@@ -82,7 +82,6 @@ export const NutritionModule: React.FC<{
   const waterGlasses = todayWellness?.waterGlasses ?? 0;
 
   const handleLoadIndianTemplate = async () => {
-    if (!user?.uid) return;
     if (weekMeals.length > 0) {
       showToast({
         text: 'This week already has planned meals. Switch to an empty week or edit items directly.',
@@ -90,12 +89,12 @@ export const NutritionModule: React.FC<{
       });
       return;
     }
-    const template = createIndianVegetarianMealTemplate(user.uid, weekStart);
+    const template = createIndianVegetarianMealTemplate(LOCAL_OWNER_ID, weekStart);
     await addMealPlanBatch(template);
   };
 
   const handleCopyWeekNext = async () => {
-    if (!user?.uid || weekMeals.length === 0) return;
+    if (weekMeals.length === 0) return;
     const nextWeek = addDays(weekStart, 7);
     const alreadyExists = mealPlans.some((m) => m.weekStartDate === nextWeek);
     if (alreadyExists) {
@@ -114,11 +113,11 @@ export const NutritionModule: React.FC<{
   };
 
   const handleGenerateGrocery = async () => {
-    if (!user?.uid || weekMeals.length === 0) {
+    if (weekMeals.length === 0) {
       showToast({ text: 'Add or load meals for this week first.', tone: 'info' });
       return;
     }
-    const candidates = buildDeduplicatedGroceryCandidates(weekMeals, groceryItems, user.uid);
+    const candidates = buildDeduplicatedGroceryCandidates(weekMeals, groceryItems, LOCAL_OWNER_ID);
     await addGroceryBatch(candidates);
     setSubTab('grocery');
   };

@@ -12,7 +12,6 @@ import {
   Plus,
   Search,
   Settings,
-  ShieldAlert,
 } from 'lucide-react';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
 import { getTranslations } from './lib/i18n';
@@ -27,7 +26,6 @@ import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { OfflineBanner, PWAInstallButton } from './components/common/PWAWidgets';
 import { ToastBar } from './components/common/ToastBar';
 import { SearchModal } from './components/common/SearchModal';
-import { AuthScreen } from './components/auth/AuthScreen';
 import { OnboardingFlow } from './components/onboarding/OnboardingFlow';
 import { TodayDashboard } from './components/today/TodayDashboard';
 import { PlannerView } from './components/planner/PlannerView';
@@ -56,14 +54,10 @@ function isWithinQuietHours(nowHHMM: string, startHHMM: string, endHHMM: string)
 
 const AppShell: React.FC = () => {
   const {
-    authReady,
-    user,
     dataLoading,
-    accessDeniedMessage,
     profile,
     reminders,
     updateReminder,
-    signOutAndClear,
     showToast,
   } = useAppData();
 
@@ -118,7 +112,7 @@ const AppShell: React.FC = () => {
 
   // In-app due-reminder checker (respects quiet hours, avoids duplicate firing, uses neutral text if configured)
   useEffect(() => {
-    if (!user || !profile?.onboardingCompleted || reminders.length === 0) return;
+    if (!profile?.onboardingCompleted || reminders.length === 0) return;
 
     const checkDue = () => {
       const now = new Date();
@@ -164,26 +158,9 @@ const AppShell: React.FC = () => {
     checkDue();
     const timer = window.setInterval(checkDue, 60_000);
     return () => window.clearInterval(timer);
-  }, [user, profile, reminders, updateReminder, showToast]);
+  }, [profile, reminders, updateReminder, showToast]);
 
-  // 1. Auth Loading Gate
-  if (!authReady) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
-        <div className="text-center space-y-2">
-          <p className="text-lg font-bold text-[#0D766E] dark:text-teal-400">Life Reset 2027</p>
-          <p className="text-xs text-[#64748B]">Preparing your private workspace…</p>
-        </div>
-      </div>
-    );
-  }
-
-  // 2. Unauthenticated Screen
-  if (!user) {
-    return <AuthScreen />;
-  }
-
-  // 3. Initial Data Loading Skeleton
+  // 1. Initial Local Data Loading Skeleton
   if (dataLoading && !profile) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
@@ -196,29 +173,7 @@ const AppShell: React.FC = () => {
     );
   }
 
-  // 4. Optional Private Access Allowlist Rejection
-  if (accessDeniedMessage) {
-    return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
-        <div className="max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 p-6 text-center space-y-4">
-          <ShieldAlert className="w-8 h-8 text-[#D97706] mx-auto" />
-          <h1 className="text-lg font-bold text-[#334155] dark:text-slate-100">
-            Private Access Restricted
-          </h1>
-          <p className="text-sm text-[#64748B] dark:text-slate-400">{accessDeniedMessage}</p>
-          <button
-            type="button"
-            onClick={signOutAndClear}
-            className="min-h-[44px] px-5 rounded-xl bg-[#0D9488] text-white text-sm font-semibold"
-          >
-            Sign out
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // 5. Optional 3-Step Onboarding Flow
+  // 2. Optional 3-Step Onboarding Flow (Open for all on first visit)
   if (profile && !profile.onboardingCompleted) {
     return (
       <>
@@ -444,7 +399,7 @@ const AppShell: React.FC = () => {
           <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 space-y-2">
             <PWAInstallButton compact />
             <p className="text-[11px] text-[#64748B] dark:text-slate-400 px-1 truncate">
-              Private · {profile?.preferredName || user.displayName}
+              Saved on this device · {profile?.preferredName || 'Friend'}
             </p>
           </div>
         </aside>
