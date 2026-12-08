@@ -1,47 +1,63 @@
 # Life Reset 2027
 
-**Rebuild. Restore. Rise.**  
-*Health. Mind. Family. Growth. Independence.*
+**One day at a time. One better life.**
 
-Life Reset 2027 is a calm, open-access, mobile-first personal lifestyle management web application (PWA) built with React, TypeScript, and Tailwind CSS. It requires **no login, no Firebase, and zero API keys or secrets**—everything is stored locally on the user's mobile phone or browser using IndexedDB (with `localStorage` fallback) and works offline.
+Life Reset 2027 is a calm, mobile-first personal lifestyle and routine management web app (PWA). It works completely offline with **no login, no cloud accounts, and zero API keys**—all your personal records stay privately on your own phone or browser.
 
 ---
 
-## Core Design & Privacy Principles
+## What's Inside
 
-- **Open for Everyone, Private on Your Device:** No sign-up or Google login required. All records stay directly on the user's phone/browser and are never sent to an external server.
-- **Zero Secrets or API Keys:** 100% client-side static PWA with deterministic rule-based coaching (**My Life Coach**) and zero external API costs.
-- **Calm & Supportive:** Zero guilt, zero punitive streaks, zero combined worth/health/parenting scores.
-- **Honest Data Only:** No invented health metrics, no fabricated trends, and no assumed 28-day menstrual cycles.
-- **Portable Backups Anytime:** Real downloadable A4 PDF reports, RFC-4180 CSV sheets, versioned JSON backups, and ZIP archives with validated Merge/Replace restore so users can move phones or archive data anytime.
-- **India-Friendly Defaults:** `Asia/Kolkata` timezone, `INR`, `DD MMM YYYY` date formatting, `kg` / `cm`, Indian vegetarian starter meal template, and English / हिन्दी / Hinglish interface options.
+- **Calm Home Dashboard:** Current transformation phase tracker, quick daily energy check-in, and 15 clean life management modules:
+  - `Daily Planner`, `My Roadmap`, `Checklists`
+  - `My Health`, `Nutrition`, `Sleep`
+  - `Caffeine`, `Fitness`, `Mental Wellness`
+  - `Children`, `Household`, `Relationship`
+  - `My Career`, `Independence`, `My Progress`
+- **Personal Life Coach:** Gentle, deterministic on-device suggestions, daily top-3 priorities, and weekly check-ins with zero external AI calls or API costs.
+- **Soft Light & Calm Dark Modes:** Toggle themes anytime for comfortable daytime or nighttime use.
+- **One-Tap Local Backup & Restore:** Save a complete `.json` backup file straight to your phone under **Profile → Settings & Local Backup**, and upload the same file anytime to restore or merge your data.
+- **Multi-Format Exports:** Download clean A4 PDF reports, CSV sheets, JSON snapshots, or ZIP archives whenever you want.
+- **Installable PWA:** Add to your mobile Home Screen for a full-screen, offline-ready app experience.
+
+---
+
+## Privacy & Data Storage
+
+- **100% On-Device:** All data is stored locally in your browser's **IndexedDB** (with `localStorage` fallback). Nothing is sent to any external server.
+- **No Secrets Required:** Safe to host directly from Git—no `.env` secrets, Firebase config, or third-party API keys are used.
+- **Keep Your Data Safe:** Because browser storage can be wiped if you clear *Cookies & site data*, use **Settings → One-Tap Backup** periodically to keep a copy in your phone's local storage.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons
-- **Local Mobile Storage:** Browser IndexedDB (`life-reset-2027-local-db`) with `localStorage` fallback and `navigator.storage.persist()` durability request
-- **Charts (Lazy-Loaded):** Recharts
-- **Exports & Archives (Lazy-Loaded):** `jspdf`, `jspdf-autotable`, `jszip`
-- **PWA:** `vite-plugin-pwa` (Web App Manifest, 192/512/maskable/Apple touch icons, offline shell caching)
+- **UI:** React 19, TypeScript, Tailwind CSS v4, Lucide Icons
+- **Build & PWA:** Vite 8, `vite-plugin-pwa`
+- **Charts & Exports:** Recharts, `jspdf`, `jspdf-autotable`, `jszip` (lazy-loaded)
 
 ---
 
-## Local Development & Verification
+## Getting Started
 
 ```bash
-# Install dependencies
+# 1. Install dependencies
 npm install
 
-# Run local development server (port 3000)
+# 2. Start the development server (http://localhost:3000)
 npm run dev
 
-# Type-check
+# 3. Type-check the project
 npm run lint
 
-# Build production bundle
+# 4. Build for production
 npm run build
 ```
 
-See `DEVELOPMENT_STATUS.md` for the full feature matrix, Release 2–4 roadmap, and known limitations.
+### Deploying
+
+Since Life Reset 2027 is a pure static frontend app with no backend or environment variables, you can deploy the `dist/` folder directly to **GitHub Pages**, **Vercel**, **Netlify**, or **Cloudflare Pages**.
+
+---
+
+Created with ❤️ by [Curious Kumar](https://curiouskumar.com)

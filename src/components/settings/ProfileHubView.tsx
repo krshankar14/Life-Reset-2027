@@ -64,8 +64,8 @@ export const ProfileHubView: React.FC<ProfileHubViewProps> = ({
     },
     {
       id: 'settings',
-      label: 'Preferences & Storage',
-      meta: 'Language, privacy, reset',
+      label: 'Settings & Local Backup',
+      meta: '1-tap backup, upload restore & privacy',
       icon: <Settings className="w-5 h-5 text-slate-500 dark:text-slate-400" />,
       onClick: () => onOpenSecondary('settings'),
     },
