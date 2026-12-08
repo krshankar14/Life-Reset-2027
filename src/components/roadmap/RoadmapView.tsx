@@ -1,26 +1,8 @@
 import React, { useState } from 'react';
-import {
-  Bell,
-  Calendar,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Edit3,
-  FileText,
-  Pause,
-  Play,
-  Plus,
-  SkipForward,
-} from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Info, Plus } from 'lucide-react';
 import { useAppData } from '../../context/AppDataContext';
-import {
-  calculateTaskCompletion,
-  formatDateIN,
-  makeSafeId,
-  toISODate,
-} from '../../lib/utils';
-import type { QuickAddActionType, TaskRecord, TransformationPhase } from '../../types/models';
-import { BottomSheet } from '../common/BottomSheet';
+import { toISODate } from '../../lib/utils';
+import type { QuickAddActionType, TransformationPhase } from '../../types/models';
 
 interface RoadmapViewProps {
   onOpenQuickAdd: (
@@ -34,469 +16,252 @@ interface RoadmapViewProps {
   ) => void;
 }
 
-export const RoadmapView: React.FC<RoadmapViewProps> = ({ onOpenQuickAdd }) => {
-  const { phases, tasks, updatePhase, addTask, toggleTaskComplete, updateTask, showToast } =
-    useAppData();
+export const RoadmapView: React.FC<RoadmapViewProps> = () => {
+  const { phases, tasks, updatePhase, toggleTaskComplete, addTask } = useAppData();
 
   const [expandedId, setExpandedId] = useState<string>(
     phases.find((p) => p.status === 'active')?.id || phases[0]?.id || 'phase_1'
   );
-  const [editingPhase, setEditingPhase] = useState<TransformationPhase | null>(null);
-  const [editTitle, setEditTitle] = useState('');
-  const [editTargetDate, setEditTargetDate] = useState('');
-  const [editEffort, setEditEffort] = useState('');
-  const [editNotes, setEditNotes] = useState('');
+  const [showGuidanceFor, setShowGuidanceFor] = useState<string | null>(null);
+  const [newActionText, setNewActionText] = useState('');
 
-  const [newMilestoneText, setNewMilestoneText] = useState('');
-  const [newTaskText, setNewTaskText] = useState('');
-  const [skippingTask, setSkippingTask] = useState<TaskRecord | null>(null);
-  const [skipReason, setSkipReason] = useState('');
+  const allMilestones = phases.flatMap((p) => p.milestones || []);
+  const doneMilestones = allMilestones.filter((m) => m.completed).length;
+  const overallPct =
+    allMilestones.length > 0
+      ? Math.round((doneMilestones / allMilestones.length) * 100)
+      : 0;
 
-  const openEditPhase = (p: TransformationPhase) => {
-    setEditingPhase(p);
-    setEditTitle(p.title);
-    setEditTargetDate(p.targetDate || '');
-    setEditEffort(p.estimatedEffort || '');
-    setEditNotes(p.notes || '');
-  };
-
-  const handleSavePhaseEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingPhase || !editTitle.trim()) return;
-    await updatePhase(editingPhase.id, {
-      title: editTitle.trim().slice(0, 160),
-      targetDate: editTargetDate || '',
-      estimatedEffort: editEffort.trim().slice(0, 80),
-      notes: editNotes.trim().slice(0, 2000),
-    });
-    setEditingPhase(null);
-  };
-
-  const handleTogglePhaseStatus = async (
-    p: TransformationPhase,
-    nextStatus: TransformationPhase['status']
-  ) => {
-    await updatePhase(p.id, { status: nextStatus });
-  };
-
-  const handleToggleMilestone = async (p: TransformationPhase, milestoneId: string) => {
-    const nextMilestones = (p.milestones || []).map((m) =>
+  const toggleMilestone = async (phase: TransformationPhase, milestoneId: string) => {
+    const next = (phase.milestones || []).map((m) =>
       m.id === milestoneId ? { ...m, completed: !m.completed } : m
     );
-    await updatePhase(p.id, { milestones: nextMilestones });
+    await updatePhase(phase.id, { milestones: next });
   };
 
-  const handleAddMilestone = async (p: TransformationPhase) => {
-    if (!newMilestoneText.trim()) return;
-    const current = p.milestones || [];
-    if (current.length >= 30) {
-      showToast({ text: 'Maximum 30 milestones per phase reached.', tone: 'info' });
-      return;
-    }
-    await updatePhase(p.id, {
-      milestones: [
-        ...current,
-        {
-          id: makeSafeId('ms'),
-          title: newMilestoneText.trim().slice(0, 160),
-          completed: false,
-          targetDate: p.targetDate || toISODate(),
-        },
-      ],
-    });
-    setNewMilestoneText('');
-  };
-
-  const handleAddPhaseTask = async (p: TransformationPhase) => {
-    if (!newTaskText.trim()) return;
+  const handleAddPhaseTask = async (phaseId: string) => {
+    if (!newActionText.trim()) return;
     await addTask({
-      title: newTaskText.trim().slice(0, 200),
-      category: `Phase ${p.phaseNumber}`,
+      title: newActionText.trim(),
+      category: 'Roadmap',
       checklistType: 'phase',
       priority: 'medium',
-      estimatedMinutes: 20,
       dueDate: toISODate(),
       timeOfDay: 'unscheduled',
       assignedTo: 'self',
       status: 'pending',
       recurrence: 'none',
-      linkedPhaseId: p.id,
+      linkedPhaseId: phaseId,
       energyLevel: 'normal',
       isEssential: false,
     });
-    setNewTaskText('');
+    setNewActionText('');
   };
-
-  const handleConfirmSkip = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!skippingTask) return;
-    await updateTask(
-      skippingTask.id,
-      { status: 'skipped', skipReason: skipReason.trim().slice(0, 300) },
-      `Skipped "${skippingTask.title}"`
-    );
-    setSkippingTask(null);
-    setSkipReason('');
-  };
-
-  const overallCompletion = calculateTaskCompletion(tasks.filter((t) => Boolean(t.linkedPhaseId)));
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#334155] dark:text-slate-100">
-            Life Transformation Roadmap
-          </h1>
-          <p className="text-sm text-[#64748B] dark:text-slate-400 mt-0.5">
-            Seven gradual phases—multiple phases can run concurrently, and urgent health or family actions are never locked.
-          </p>
+      {/* Calm Header & Overall Bar */}
+      <div className="rounded-3xl bg-white dark:bg-[#13181C] border border-[#E5ECEA] dark:border-white/[0.08] p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-slate-800 dark:text-slate-100">
+              My Roadmap
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              7 gentle phases · At your own pace
+            </p>
+          </div>
+          <span className="text-lg font-bold text-[#0D9488] dark:text-teal-400 tabular-nums">
+            {overallPct}%
+          </span>
         </div>
-        <div className="text-right">
-          <p className="text-xl font-bold tabular-nums text-[#0D766E] dark:text-teal-400">
-            {overallCompletion.percentage !== null ? `${overallCompletion.percentage}%` : '—'}
-          </p>
-          <p className="text-xs text-[#64748B] dark:text-slate-400">
-            {overallCompletion.completed}/{overallCompletion.applicable} roadmap actions
-          </p>
+
+        <div className="h-2 rounded-full bg-slate-100 dark:bg-white/[0.08] overflow-hidden">
+          <div
+            className="h-full rounded-full bg-[#14B8A6] transition-all duration-500"
+            style={{ width: `${Math.max(4, overallPct)}%` }}
+          />
         </div>
       </div>
 
+      {/* 7-Phase Clean Vertical Cards */}
       <div className="space-y-3">
         {phases.map((phase) => {
           const isOpen = expandedId === phase.id;
-          const phaseTasks = tasks.filter((t) => t.linkedPhaseId === phase.id);
-          const stats = calculateTaskCompletion(phaseTasks);
-          const completedMilestones = (phase.milestones || []).filter((m) => m.completed).length;
-          const totalMilestones = (phase.milestones || []).length;
-
-          const statusLabel =
-            phase.status === 'active'
-              ? 'Active'
-              : phase.status === 'completed'
-                ? 'Completed'
-                : phase.status === 'paused'
-                  ? 'Paused'
-                  : 'Upcoming';
-
-          const statusTextColor =
-            phase.status === 'active'
-              ? 'text-[#0D766E] dark:text-teal-400'
-              : phase.status === 'completed'
-                ? 'text-[#16A34A]'
-                : phase.status === 'paused'
-                  ? 'text-[#D97706]'
-                  : 'text-[#64748B] dark:text-slate-400';
+          const phaseTasks = tasks.filter(
+            (t) =>
+              t.linkedPhaseId === phase.id &&
+              t.checklistType === 'phase' &&
+              t.status !== 'cancelled'
+          );
+          const milestones = phase.milestones || [];
+          const totalItems = phaseTasks.length + milestones.length;
+          const doneItems =
+            phaseTasks.filter((t) => t.status === 'completed').length +
+            milestones.filter((m) => m.completed).length;
+          const pct = totalItems > 0 ? Math.round((doneItems / totalItems) * 100) : 0;
 
           return (
             <section
               key={phase.id}
-              className="rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 overflow-hidden"
+              className={`rounded-3xl bg-white dark:bg-[#13181C] border transition-colors ${
+                phase.status === 'active'
+                  ? 'border-teal-500/40'
+                  : 'border-[#E5ECEA] dark:border-white/[0.08]'
+              }`}
             >
               <button
                 type="button"
                 onClick={() => setExpandedId(isOpen ? '' : phase.id)}
-                className="w-full p-4 sm:p-5 text-left flex items-start justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/30 transition-colors"
+                className="w-full p-4 sm:p-5 text-left flex items-center gap-3.5"
               >
-                <div className="min-w-0 flex-1 space-y-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-[#0D766E] dark:text-teal-400">
-                      Phase {phase.phaseNumber}
-                    </span>
-                    <span aria-hidden="true" className="text-[#64748B]">·</span>
-                    <span className="text-[#64748B] dark:text-slate-400">{phase.timeline}</span>
-                    <span aria-hidden="true" className="text-[#64748B]">·</span>
-                    <span className={`font-semibold ${statusTextColor}`}>{statusLabel}</span>
-                    {phase.targetDate && (
-                      <>
-                        <span aria-hidden="true" className="text-[#64748B]">·</span>
-                        <span className="text-[#64748B] dark:text-slate-400">
-                          Target {formatDateIN(phase.targetDate)}
-                        </span>
-                      </>
-                    )}
-                  </div>
-                  <h2 className="text-base sm:text-lg font-semibold text-[#334155] dark:text-slate-100">
-                    {phase.title}
-                  </h2>
-                  <div className="flex items-center gap-3">
-                    <div className="flex-1 h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-[#0D9488] transition-all"
-                        style={{ width: `${stats.percentage ?? 0}%` }}
-                      />
-                    </div>
-                    <span className="text-xs font-medium tabular-nums text-[#64748B] dark:text-slate-400 whitespace-nowrap">
-                      {stats.completed}/{stats.applicable} tasks · {completedMilestones}/{totalMilestones} milestones
-                    </span>
-                  </div>
+                <div
+                  className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-sm shrink-0 ${
+                    phase.status === 'completed'
+                      ? 'bg-[#14B8A6] text-white'
+                      : phase.status === 'active'
+                        ? 'bg-[#E8F6F3] dark:bg-teal-500/20 text-[#0D766E] dark:text-teal-300'
+                        : 'bg-[#F4F7F6] dark:bg-white/[0.05] text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {phase.status === 'completed' ? <Check className="w-4 h-4" /> : phase.phaseNumber}
                 </div>
-                <span className="min-h-[44px] min-w-[32px] flex items-center justify-center text-[#64748B]">
-                  {isOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
-                </span>
+
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm sm:text-base font-semibold text-slate-800 dark:text-slate-100 truncate">
+                    {phase.title}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                    {phase.timeline} · {pct}%
+                  </p>
+                </div>
+
+                {isOpen ? (
+                  <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" />
+                )}
               </button>
 
               {isOpen && (
-                <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-[#E2E8F0] dark:border-slate-800 space-y-5">
-                  {/* Phase controls */}
-                  <div className="flex flex-wrap items-center gap-2">
-                    {phase.status !== 'active' && (
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePhaseStatus(phase, 'active')}
-                        className="min-h-[40px] px-3 rounded-xl bg-[#0D9488] text-white text-xs font-semibold inline-flex items-center gap-1.5"
-                      >
-                        <Play className="w-3.5 h-3.5" /> Activate phase
-                      </button>
-                    )}
-                    {phase.status === 'active' && (
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePhaseStatus(phase, 'paused')}
-                        className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-                      >
-                        <Pause className="w-3.5 h-3.5" /> Pause
-                      </button>
-                    )}
-                    {phase.status !== 'completed' && (
-                      <button
-                        type="button"
-                        onClick={() => handleTogglePhaseStatus(phase, 'completed')}
-                        className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-                      >
-                        <Check className="w-3.5 h-3.5 text-[#16A34A]" /> Mark completed
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEditPhase(phase)}
-                      className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenQuickAdd('note', {
-                          module: 'Roadmap',
-                          linkedEntityType: 'phase',
-                          linkedEntityId: phase.id,
-                          linkedEntityTitle: `Phase ${phase.phaseNumber}: ${phase.title}`,
-                        })
-                      }
-                      className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-                    >
-                      <FileText className="w-3.5 h-3.5" /> Add note
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenQuickAdd('reminder', {
-                          module: 'Roadmap',
-                          linkedEntityType: 'phase',
-                          linkedEntityId: phase.id,
-                          linkedEntityTitle: `Phase ${phase.phaseNumber}: ${phase.title}`,
-                        })
-                      }
-                      className="min-h-[40px] px-3 rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-xs font-medium inline-flex items-center gap-1.5"
-                    >
-                      <Bell className="w-3.5 h-3.5" /> Reminder
-                    </button>
-                  </div>
-
-                  {/* Explanation & Specialist guidance */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                    <div className="space-y-1.5">
-                      <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                        Purpose & objectives
-                      </p>
-                      <p className="text-[#334155] dark:text-slate-300 leading-relaxed">
-                        {phase.explanation}
-                      </p>
-                      {phase.objectives && phase.objectives.length > 0 && (
-                        <ul className="list-disc list-inside text-xs text-[#64748B] dark:text-slate-400 space-y-1 pt-1">
-                          {phase.objectives.map((obj) => (
-                            <li key={obj}>{obj}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    <div className="space-y-3 rounded-xl bg-[#F8FAFC] dark:bg-slate-950 border border-[#E2E8F0] dark:border-slate-800 p-3.5 text-xs">
-                      {phase.specialistGuidance && (
-                        <div>
-                          <p className="font-semibold text-[#334155] dark:text-slate-200 mb-0.5">
-                            Suggested specialist guidance
-                          </p>
-                          <p className="text-[#64748B] dark:text-slate-400 leading-relaxed">
-                            {phase.specialistGuidance}
-                          </p>
-                        </div>
-                      )}
-                      {phase.completionCriteria && (
-                        <div>
-                          <p className="font-semibold text-[#334155] dark:text-slate-200 mb-0.5">
-                            Completion criteria
-                          </p>
-                          <p className="text-[#64748B] dark:text-slate-400">
-                            {phase.completionCriteria}
-                          </p>
-                        </div>
-                      )}
-                      {phase.estimatedEffort && (
-                        <p className="text-[#64748B] dark:text-slate-400">
-                          Estimated effort:{' '}
-                          <span className="font-medium text-[#334155] dark:text-slate-200">
-                            {phase.estimatedEffort}
-                          </span>
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Milestones */}
-                  <div className="space-y-2.5">
-                    <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                      Milestones
-                    </p>
-                    <div className="space-y-1.5">
-                      {(phase.milestones || []).map((ms) => (
+                <div className="px-4 sm:px-5 pb-5 space-y-4 border-t border-[#E5ECEA] dark:border-white/[0.06] pt-4">
+                  {/* Status Switcher + Guidance Toggle */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex gap-1.5">
+                      {(['active', 'paused', 'completed'] as const).map((st) => (
                         <button
-                          key={ms.id}
+                          key={st}
                           type="button"
-                          onClick={() => handleToggleMilestone(phase, ms.id)}
-                          className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-[#E2E8F0] dark:border-slate-800 flex items-center justify-between gap-3 text-left"
+                          onClick={() => updatePhase(phase.id, { status: st })}
+                          className={`min-h-[34px] px-3 rounded-xl text-xs font-medium capitalize transition-colors ${
+                            phase.status === st
+                              ? 'bg-[#14B8A6] text-white'
+                              : 'bg-[#F4F7F6] dark:bg-white/[0.05] text-slate-500 dark:text-slate-400'
+                          }`}
                         >
-                          <span className="flex items-center gap-2.5 text-sm">
-                            <span
-                              className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                                ms.completed
-                                  ? 'bg-[#16A34A] border-[#16A34A] text-white'
-                                  : 'border-slate-300 dark:border-slate-600'
-                              }`}
-                            >
-                              {ms.completed && <Check className="w-3.5 h-3.5" />}
-                            </span>
-                            <span
-                              className={
-                                ms.completed
-                                  ? 'line-through text-[#64748B]'
-                                  : 'text-[#334155] dark:text-slate-200'
-                              }
-                            >
-                              {ms.title}
-                            </span>
-                          </span>
-                          {ms.targetDate && (
-                            <span className="text-xs text-[#64748B] whitespace-nowrap inline-flex items-center gap-1">
-                              <Calendar className="w-3 h-3" /> {formatDateIN(ms.targetDate)}
-                            </span>
-                          )}
+                          {st}
                         </button>
                       ))}
                     </div>
 
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newMilestoneText}
-                        onChange={(e) => setNewMilestoneText(e.target.value)}
-                        placeholder="Add a milestone..."
-                        className="flex-1 min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-                      />
+                    {phase.explanation && (
                       <button
                         type="button"
-                        onClick={() => handleAddMilestone(phase)}
-                        className="min-h-[44px] px-4 rounded-xl bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 text-xs font-semibold whitespace-nowrap"
+                        onClick={() =>
+                          setShowGuidanceFor(showGuidanceFor === phase.id ? null : phase.id)
+                        }
+                        className="min-h-[34px] px-2.5 rounded-xl text-xs font-medium text-slate-500 dark:text-slate-400 inline-flex items-center gap-1 hover:text-teal-500"
                       >
-                        <Plus className="w-4 h-4 inline mr-1" /> Add
+                        <Info className="w-3.5 h-3.5" /> About phase
                       </button>
-                    </div>
+                    )}
                   </div>
 
-                  {/* Unified Actionable Checklist for this Phase */}
-                  <div className="space-y-2.5 pt-2 border-t border-[#E2E8F0] dark:border-slate-800">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs font-semibold text-[#64748B] dark:text-slate-400">
-                        Actionable checklist (synced with Today & Planner)
-                      </p>
-                      {stats.skipped > 0 && (
-                        <span className="text-xs text-[#64748B]">{stats.skipped} skipped</span>
-                      )}
-                    </div>
+                  {showGuidanceFor === phase.id && phase.explanation && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400 bg-[#F4F7F6] dark:bg-white/[0.03] rounded-2xl p-3.5 leading-relaxed">
+                      {phase.explanation}
+                    </p>
+                  )}
 
-                    {phaseTasks.length === 0 ? (
-                      <p className="text-xs text-[#64748B] dark:text-slate-400 py-2">
-                        No linked tasks yet for this phase. Add an action below whenever you are ready.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-[#E2E8F0] dark:divide-slate-800">
-                        {phaseTasks.map((tk) => {
-                          const done = tk.status === 'completed';
-                          const skipped = tk.status === 'skipped';
-                          return (
-                            <div key={tk.id} className="py-2.5 flex items-center justify-between gap-3">
-                              <button
-                                type="button"
-                                onClick={() => toggleTaskComplete(tk)}
-                                className="flex items-center gap-3 text-left flex-1 min-w-0 min-h-[40px]"
-                              >
-                                <span
-                                  className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                                    done
-                                      ? 'bg-[#16A34A] border-[#16A34A] text-white'
-                                      : 'border-slate-300 dark:border-slate-600'
-                                  }`}
-                                >
-                                  {done && <Check className="w-3.5 h-3.5" />}
-                                </span>
-                                <span className="min-w-0">
-                                  <span
-                                    className={`block text-sm ${
-                                      done || skipped
-                                        ? 'line-through text-[#64748B]'
-                                        : 'text-[#334155] dark:text-slate-200'
-                                    }`}
-                                  >
-                                    {tk.title}
-                                  </span>
-                                  <span className="text-xs text-[#64748B]">
-                                    {tk.dueDate ? formatDateIN(tk.dueDate) : 'Flexible'}
-                                    {skipped && ` · Skipped${tk.skipReason ? `: ${tk.skipReason}` : ''}`}
-                                  </span>
-                                </span>
-                              </button>
-                              {!done && !skipped && (
-                                <button
-                                  type="button"
-                                  onClick={() => setSkippingTask(tk)}
-                                  aria-label={`Skip ${tk.title}`}
-                                  className="min-h-[40px] px-2.5 rounded-lg text-xs text-[#64748B] hover:text-[#334155] inline-flex items-center gap-1"
-                                >
-                                  <SkipForward className="w-3.5 h-3.5" /> Skip
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newTaskText}
-                        onChange={(e) => setNewTaskText(e.target.value)}
-                        placeholder={`Add an action to Phase ${phase.phaseNumber}...`}
-                        className="flex-1 min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAddPhaseTask(phase)}
-                        className="min-h-[44px] px-4 rounded-xl bg-[#0D9488] hover:bg-[#0D766E] text-white text-xs font-semibold whitespace-nowrap"
-                      >
-                        + Action
-                      </button>
+                  {/* Checkable Milestones */}
+                  {milestones.length > 0 && (
+                    <div className="space-y-2">
+                      {milestones.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => toggleMilestone(phase, m.id)}
+                          className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 text-sm transition-colors ${
+                            m.completed
+                              ? 'bg-[#E8F6F3]/60 dark:bg-teal-950/25 border-teal-500/25 text-slate-400 line-through'
+                              : 'bg-[#F8FAF9] dark:bg-white/[0.03] border-[#E5ECEA] dark:border-white/[0.06] text-slate-700 dark:text-slate-200'
+                          }`}
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                              m.completed
+                                ? 'bg-[#14B8A6] border-[#14B8A6] text-white'
+                                : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {m.completed && <Check className="w-3 h-3" />}
+                          </span>
+                          <span>{m.title}</span>
+                        </button>
+                      ))}
                     </div>
+                  )}
+
+                  {/* Linked Phase Actions */}
+                  {phaseTasks.length > 0 && (
+                    <div className="space-y-2">
+                      {phaseTasks.map((t) => {
+                        const done = t.status === 'completed';
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => toggleTaskComplete(t)}
+                            className={`w-full min-h-[46px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 text-sm transition-colors ${
+                              done
+                                ? 'bg-[#E8F6F3]/60 dark:bg-teal-950/25 border-teal-500/25 text-slate-400 line-through'
+                                : 'bg-white dark:bg-[#13181C] border-[#E5ECEA] dark:border-white/[0.08] text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            <span
+                              className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border ${
+                                done
+                                  ? 'bg-[#14B8A6] border-[#14B8A6] text-white'
+                                  : 'border-slate-300 dark:border-slate-600'
+                              }`}
+                            >
+                              {done && <Check className="w-3 h-3" />}
+                            </span>
+                            <span>{t.title}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Add action inline */}
+                  <div className="flex gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={newActionText}
+                      onChange={(e) => setNewActionText(e.target.value)}
+                      placeholder="Add an action to this phase…"
+                      className="flex-1 min-h-[44px] px-3.5 rounded-2xl bg-[#F8FAF9] dark:bg-white/[0.04] border border-[#E5ECEA] dark:border-white/[0.08] text-sm text-slate-800 dark:text-slate-100"
+                    />
+                    <button
+                      type="button"
+                      disabled={!newActionText.trim()}
+                      onClick={() => handleAddPhaseTask(phase.id)}
+                      aria-label="Add phase action"
+                      className="min-h-[44px] min-w-[44px] rounded-2xl bg-[#0D9488] text-white flex items-center justify-center disabled:opacity-40"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
               )}
@@ -504,102 +269,6 @@ export const RoadmapView: React.FC<RoadmapViewProps> = ({ onOpenQuickAdd }) => {
           );
         })}
       </div>
-
-      {/* Edit Phase Sheet */}
-      <BottomSheet
-        open={Boolean(editingPhase)}
-        onClose={() => setEditingPhase(null)}
-        title={editingPhase ? `Edit Phase ${editingPhase.phaseNumber}` : 'Edit phase'}
-      >
-        <form onSubmit={handleSavePhaseEdit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-medium text-[#64748B] mb-1">Phase name *</label>
-            <input
-              type="text"
-              required
-              value={editTitle}
-              onChange={(e) => setEditTitle(e.target.value)}
-              className="w-full min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#64748B] mb-1">Target date</label>
-              <input
-                type="date"
-                value={editTargetDate}
-                onChange={(e) => setEditTargetDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#64748B] mb-1">Estimated effort</label>
-              <input
-                type="text"
-                value={editEffort}
-                onChange={(e) => setEditEffort(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-[#64748B] mb-1">Personal phase notes</label>
-            <textarea
-              rows={3}
-              value={editNotes}
-              onChange={(e) => setEditNotes(e.target.value)}
-              className="w-full rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 p-3 text-sm"
-            />
-          </div>
-          <button
-            type="submit"
-            className="w-full min-h-[44px] rounded-xl bg-[#0D9488] hover:bg-[#0D766E] text-white text-sm font-semibold"
-          >
-            Save changes
-          </button>
-        </form>
-      </BottomSheet>
-
-      {/* Skip Task Sheet */}
-      <BottomSheet
-        open={Boolean(skippingTask)}
-        onClose={() => setSkippingTask(null)}
-        title="Skip activity without penalty"
-        subtitle="Skipped activities are excluded from completion percentages and tracked separately."
-      >
-        <form onSubmit={handleConfirmSkip} className="space-y-4">
-          <p className="text-sm font-medium text-[#334155] dark:text-slate-200">
-            {skippingTask?.title}
-          </p>
-          <div>
-            <label className="block text-xs font-medium text-[#64748B] mb-1">
-              Optional reason
-            </label>
-            <input
-              type="text"
-              value={skipReason}
-              onChange={(e) => setSkipReason(e.target.value)}
-              placeholder="e.g., Rest day, child unwell, rescheduled to next week"
-              className="w-full min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm"
-            />
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setSkippingTask(null)}
-              className="flex-1 min-h-[44px] rounded-xl border border-[#E2E8F0] dark:border-slate-700 text-sm font-medium"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="flex-1 min-h-[44px] rounded-xl bg-[#0D9488] text-white text-sm font-semibold"
-            >
-              Confirm skip
-            </button>
-          </div>
-        </form>
-      </BottomSheet>
     </div>
   );
 };

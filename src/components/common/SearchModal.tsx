@@ -94,24 +94,24 @@ export const SearchModal: React.FC<SearchModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-3xl bg-white dark:bg-[#13181C] border border-[#E5ECEA] dark:border-white/[0.08] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2 px-4 py-3 border-b border-[#E2E8F0] dark:border-slate-800">
-          <Search className="w-4 h-4 text-[#64748B] shrink-0" />
+        <div className="flex items-center gap-2 px-4 py-3 border-b border-[#E5ECEA] dark:border-white/[0.08]">
+          <Search className="w-4 h-4 text-slate-400 shrink-0" />
           <input
             type="search"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks, notes, roadmap phases, meals, reminders, children…"
-            className="flex-1 min-h-[40px] bg-transparent text-sm text-[#334155] dark:text-slate-100 focus:outline-none"
+            placeholder="Search tasks, notes, meals, reminders…"
+            className="flex-1 min-h-[40px] bg-transparent text-sm text-slate-800 dark:text-slate-100 focus:outline-none"
           />
           <button
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-[#64748B] hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 dark:hover:bg-white/[0.06]"
           >
             <X className="w-4 h-4" />
           </button>

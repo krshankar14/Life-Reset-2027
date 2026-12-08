@@ -3,15 +3,20 @@ export type EnergyMode = 'low' | 'normal' | 'high';
 export type WeightUnit = 'kg' | 'lb';
 export type HeightUnit = 'cm' | 'in';
 
-export type PrimaryTab = 'today' | 'planner' | 'roadmap' | 'areas' | 'progress';
+export type PrimaryTab = 'home' | 'planner' | 'roadmap' | 'progress' | 'profile';
 
 export type LifeAreaModuleId =
+  | 'health'
+  | 'nutrition'
   | 'sleep'
   | 'caffeine'
-  | 'nutrition'
-  | 'menstrual'
+  | 'fitness'
+  | 'mental'
   | 'children'
-  | 'wellness'
+  | 'household'
+  | 'relationship'
+  | 'career'
+  | 'independence'
   | 'notes'
   | 'reminders';
 

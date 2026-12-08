@@ -3,21 +3,14 @@
 
 @layer base {
   :root {
-    --color-primary: #0D9488;
-    --color-primary-dark: #0D766E;
-    --color-primary-light: #EAF5F2;
-    --color-text-primary: #334155;
+    --color-primary: #14B8A6;
+    --color-primary-dark: #0D9488;
+    --color-primary-light: #E8F6F3;
+    --color-text-primary: #1E293B;
     --color-text-secondary: #64748B;
-    --color-bg-main: #F8FAFC;
+    --color-bg-main: #F4F7F6;
     --color-bg-card: #FFFFFF;
-    --color-border: #E2E8F0;
-    --color-lavender: #8B5CF6;
-    --color-lavender-light: #F1EDF9;
-    --color-success: #16A34A;
-    --color-warning: #D97706;
-    --color-medical: #DC2626;
-    --color-sleep: #6366F1;
-    --color-menstrual: #DB2777;
+    --color-border: #E5ECEA;
   }
 
   html {
@@ -29,14 +22,20 @@
   body {
     overflow-x: hidden;
     min-height: 100dvh;
+    background-color: #F4F7F6;
+    color: #1E293B;
+    -webkit-font-smoothing: antialiased;
   }
 
-  /* Tabular numerals for metrics and numeric summaries */
+  html.dark body {
+    background-color: #090C0E;
+    color: #F1F5F9;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Safe-area padding utilities for modern smartphones */
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
@@ -45,13 +44,12 @@
     padding-top: env(safe-area-inset-top, 0px);
   }
 
-  /* Accessible focus indicators */
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #0D9488;
+    outline: 2px solid #14B8A6;
     outline-offset: 2px;
   }
 

@@ -1,20 +1,16 @@
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
-  BarChart3,
-  Bell,
   CalendarDays,
-  Compass,
-  Database,
-  FileText,
   Home,
-  LayoutGrid,
+  Moon,
   Plus,
-  Search,
-  Settings,
+  Sun,
+  TrendingUp,
+  User,
+  Waypoints,
 } from 'lucide-react';
 import { AppDataProvider, useAppData } from './context/AppDataContext';
-import { getTranslations } from './lib/i18n';
 import { toHHMM, toISODate } from './lib/utils';
 import type {
   LifeAreaModuleId,
@@ -35,6 +31,7 @@ import { ProgressView } from './components/progress/ProgressView';
 import { QuickAddSheet } from './components/quickadd/QuickAddSheet';
 import { NotesJournalView } from './components/notes/NotesJournalView';
 import { RemindersCentreView } from './components/reminders/RemindersCentreView';
+import { ProfileHubView } from './components/settings/ProfileHubView';
 import { SettingsView } from './components/settings/SettingsView';
 
 const LazyExportImportView = React.lazy(() =>
@@ -48,9 +45,27 @@ function isWithinQuietHours(nowHHMM: string, startHHMM: string, endHHMM: string)
   if (startHHMM <= endHHMM) {
     return nowHHMM >= startHHMM && nowHHMM <= endHHMM;
   }
-  // Spans midnight (e.g. 22:00 -> 07:00)
   return nowHHMM >= startHHMM || nowHHMM <= endHHMM;
 }
+
+const BrandFlowerIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    className={className}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <circle cx="12" cy="7.5" r="2.7" />
+    <circle cx="16.2" cy="10.8" r="2.7" />
+    <circle cx="14.6" cy="15.7" r="2.7" />
+    <circle cx="9.4" cy="15.7" r="2.7" />
+    <circle cx="7.8" cy="10.8" r="2.7" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" />
+  </svg>
+);
 
 const AppShell: React.FC = () => {
   const {
@@ -58,15 +73,16 @@ const AppShell: React.FC = () => {
     profile,
     reminders,
     updateReminder,
+    saveProfilePatch,
     showToast,
   } = useAppData();
 
-  const [activeTab, setActiveTab] = useState<PrimaryTab>('today');
+  const [activeTab, setActiveTab] = useState<PrimaryTab>('home');
+  const [plannerInitialMode, setPlannerInitialMode] = useState<'daily' | 'checklists'>('daily');
   const [activeModule, setActiveModule] = useState<LifeAreaModuleId | null>(null);
   const [secondaryView, setSecondaryView] = useState<SecondaryOverlay>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  // Quick Add state
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddAction, setQuickAddAction] = useState<QuickAddActionType>('menu');
   const [quickAddContext, setQuickAddContext] = useState<
@@ -96,21 +112,24 @@ const AppShell: React.FC = () => {
     []
   );
 
-  const navigateTab = useCallback((tab: PrimaryTab) => {
-    setSecondaryView(null);
-    if (tab !== 'areas') {
+  const navigateTab = useCallback(
+    (tab: PrimaryTab, plannerMode?: 'daily' | 'checklists') => {
+      setSecondaryView(null);
       setActiveModule(null);
-    }
-    setActiveTab(tab);
-  }, []);
+      if (tab === 'planner' && plannerMode) {
+        setPlannerInitialMode(plannerMode);
+      }
+      setActiveTab(tab);
+    },
+    []
+  );
 
   const openLifeAreaModule = useCallback((mod: LifeAreaModuleId) => {
     setSecondaryView(null);
-    setActiveTab('areas');
     setActiveModule(mod);
   }, []);
 
-  // In-app due-reminder checker (respects quiet hours, avoids duplicate firing, uses neutral text if configured)
+  // Gentle in-app due-reminder checker
   useEffect(() => {
     if (!profile?.onboardingCompleted || reminders.length === 0) return;
 
@@ -142,16 +161,18 @@ const AppShell: React.FC = () => {
             : rem.title;
 
         showToast({ text: `Reminder: ${rem.title}`, tone: 'info' });
-        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
           try {
             new Notification('Life Reset 2027', { body: bodyText });
           } catch {
-            // Browser may block Notification constructor in some iframe contexts
+            // Ignore restricted iframe notification context
           }
         }
-        updateReminder(rem.id, { lastTriggeredAt: now.toISOString() }).catch(() => {
-          // Ignore silent tick update error
-        });
+        updateReminder(rem.id, { lastTriggeredAt: now.toISOString() }).catch(() => {});
       }
     };
 
@@ -160,20 +181,19 @@ const AppShell: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [profile, reminders, updateReminder, showToast]);
 
-  // 1. Initial Local Data Loading Skeleton
+  // Loading Skeleton
   if (dataLoading && !profile) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-[#F4F7F6] dark:bg-[#090C0E] flex items-center justify-center p-6">
         <div className="w-full max-w-md space-y-3">
-          <div className="h-8 w-48 rounded-xl bg-slate-200 dark:bg-slate-800 animate-pulse mx-auto" />
-          <div className="h-28 rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 animate-pulse" />
-          <div className="h-28 rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 animate-pulse" />
+          <div className="h-8 w-44 rounded-2xl bg-slate-200 dark:bg-white/10 animate-pulse mx-auto" />
+          <div className="h-32 rounded-3xl bg-white dark:bg-[#13181C] animate-pulse" />
         </div>
       </div>
     );
   }
 
-  // 2. Optional 3-Step Onboarding Flow (Open for all on first visit)
+  // Calm 3-Step Onboarding
   if (profile && !profile.onboardingCompleted) {
     return (
       <>
@@ -184,15 +204,15 @@ const AppShell: React.FC = () => {
     );
   }
 
-  const t = getTranslations(profile?.language || 'en');
-  const activeReminderCount = reminders.filter((r) => r.status === 'active').length;
+  const isDark = Boolean(profile?.darkMode);
 
+  // Exact 5 bottom tabs matching attached mockup: Home | Planner | Roadmap | Progress | Profile
   const navItems: { id: PrimaryTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'today', label: t.tabs.today, icon: <Home className="w-5 h-5" /> },
-    { id: 'planner', label: t.tabs.planner, icon: <CalendarDays className="w-5 h-5" /> },
-    { id: 'roadmap', label: t.tabs.roadmap, icon: <Compass className="w-5 h-5" /> },
-    { id: 'areas', label: t.tabs.areas, icon: <LayoutGrid className="w-5 h-5" /> },
-    { id: 'progress', label: t.tabs.progress, icon: <BarChart3 className="w-5 h-5" /> },
+    { id: 'home', label: 'Home', icon: <Home className="w-5 h-5" strokeWidth={1.75} /> },
+    { id: 'planner', label: 'Planner', icon: <CalendarDays className="w-5 h-5" strokeWidth={1.75} /> },
+    { id: 'roadmap', label: 'Roadmap', icon: <Waypoints className="w-5 h-5" strokeWidth={1.75} /> },
+    { id: 'progress', label: 'Progress', icon: <TrendingUp className="w-5 h-5" strokeWidth={1.75} /> },
+    { id: 'profile', label: 'Profile', icon: <User className="w-5 h-5" strokeWidth={1.75} /> },
   ];
 
   const renderMainContent = () => {
@@ -202,7 +222,7 @@ const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setSecondaryView(null)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D766E] dark:text-teal-400 hover:underline"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D9488] dark:text-teal-400"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
@@ -216,7 +236,7 @@ const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setSecondaryView(null)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D766E] dark:text-teal-400 hover:underline"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D9488] dark:text-teal-400"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
@@ -230,13 +250,13 @@ const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setSecondaryView(null)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D766E] dark:text-teal-400 hover:underline"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D9488] dark:text-teal-400"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
           <Suspense
             fallback={
-              <div className="h-64 rounded-2xl bg-white dark:bg-slate-900 border border-[#E2E8F0] dark:border-slate-800 animate-pulse" />
+              <div className="h-64 rounded-3xl bg-white dark:bg-[#13181C] animate-pulse" />
             }
           >
             <LazyExportImportView />
@@ -250,7 +270,7 @@ const AppShell: React.FC = () => {
           <button
             type="button"
             onClick={() => setSecondaryView(null)}
-            className="min-h-[44px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D766E] dark:text-teal-400 hover:underline"
+            className="min-h-[40px] inline-flex items-center gap-1.5 text-sm font-medium text-[#0D9488] dark:text-teal-400"
           >
             <ArrowLeft className="w-4 h-4" /> Back
           </button>
@@ -259,8 +279,18 @@ const AppShell: React.FC = () => {
       );
     }
 
+    if (activeModule) {
+      return (
+        <LifeAreasHub
+          activeModule={activeModule}
+          onBack={() => setActiveModule(null)}
+          onOpenQuickAdd={openQuickAdd}
+        />
+      );
+    }
+
     switch (activeTab) {
-      case 'today':
+      case 'home':
         return (
           <TodayDashboard
             onNavigateTab={navigateTab}
@@ -271,62 +301,71 @@ const AppShell: React.FC = () => {
       case 'planner':
         return (
           <PlannerView
+            initialMode={plannerInitialMode}
             onOpenQuickAdd={openQuickAdd}
             onOpenExport={() => setSecondaryView('export_import')}
           />
         );
       case 'roadmap':
         return <RoadmapView onOpenQuickAdd={openQuickAdd} />;
-      case 'areas':
-        return (
-          <LifeAreasHub
-            activeModule={activeModule}
-            onSelectModule={setActiveModule}
-            onOpenQuickAdd={openQuickAdd}
-          />
-        );
       case 'progress':
         return <ProgressView onOpenExport={() => setSecondaryView('export_import')} />;
+      case 'profile':
+        return (
+          <ProfileHubView
+            onOpenSecondary={setSecondaryView}
+            onOpenSearch={() => setSearchOpen(true)}
+          />
+        );
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-slate-950 text-[#334155] dark:text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-[#F4F7F6] dark:bg-[#090C0E] text-slate-800 dark:text-slate-100 flex flex-col">
       <OfflineBanner />
 
       <div className="flex flex-1 min-h-0">
-        {/* Desktop Left Sidebar */}
-        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#E2E8F0] dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen p-4 justify-between">
-          <div className="space-y-5 overflow-y-auto">
-            <div className="px-2 pt-1">
-              <p className="text-lg font-bold tracking-tight text-[#0D766E] dark:text-teal-400">
-                {t.appName}
-              </p>
-              <p className="text-[11px] text-[#64748B] dark:text-slate-400 mt-0.5">
-                {t.tagline}
-              </p>
-            </div>
+        {/* Serene Desktop Sidebar */}
+        <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-[#E5ECEA] dark:border-white/[0.07] bg-white dark:bg-[#0D1114] sticky top-0 h-screen p-5 justify-between">
+          <div className="space-y-6">
+            <button
+              type="button"
+              onClick={() => navigateTab('home')}
+              className="flex items-center gap-2.5 text-left px-1"
+            >
+              <span className="text-[#14B8A6]">
+                <BrandFlowerIcon className="w-7 h-7" />
+              </span>
+              <div>
+                <p className="text-base font-bold tracking-tight text-slate-800 dark:text-slate-100">
+                  Life Reset 2027
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  One day at a time.
+                </p>
+              </div>
+            </button>
 
             <button
               type="button"
               onClick={() => openQuickAdd('menu')}
-              className="w-full min-h-[44px] px-4 rounded-xl bg-[#0D9488] hover:bg-[#0D766E] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[46px] px-4 rounded-2xl bg-[#0D9488] hover:bg-[#0F766E] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
-              <Plus className="w-4 h-4" /> {t.actions.quickAdd}
+              <Plus className="w-4 h-4" /> Quick Add
             </button>
 
             <nav className="space-y-1" aria-label="Primary navigation">
               {navItems.map((item) => {
-                const isActive = !secondaryView && activeTab === item.id;
+                const isActive = !secondaryView && !activeModule && activeTab === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     onClick={() => navigateTab(item.id)}
-                    className={`w-full min-h-[44px] px-3 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors ${
+                    className={`w-full min-h-[46px] px-3.5 rounded-2xl text-sm font-medium flex items-center gap-3 transition-colors ${
                       isActive
-                        ? 'bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 font-semibold'
-                        : 'text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 hover:text-[#334155] dark:hover:text-slate-100'
+                        ? 'bg-[#E8F6F3] dark:bg-teal-500/15 text-[#0D766E] dark:text-teal-300 font-semibold'
+                        : 'text-slate-500 dark:text-slate-400 hover:bg-[#F4F7F6] dark:hover:bg-white/[0.04]'
                     }`}
                   >
                     {item.icon}
@@ -335,173 +374,108 @@ const AppShell: React.FC = () => {
                 );
               })}
             </nav>
-
-            <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 space-y-1">
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="w-full min-h-[44px] px-3 rounded-xl text-sm text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800 flex items-center gap-3"
-              >
-                <Search className="w-4 h-4" /> Search
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('notes')}
-                className={`w-full min-h-[44px] px-3 rounded-xl text-sm flex items-center gap-3 ${
-                  secondaryView === 'notes'
-                    ? 'bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 font-semibold'
-                    : 'text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
-                }`}
-              >
-                <FileText className="w-4 h-4" /> My Notes &amp; Journal
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('reminders')}
-                className={`w-full min-h-[44px] px-3 rounded-xl text-sm flex items-center justify-between ${
-                  secondaryView === 'reminders'
-                    ? 'bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 font-semibold'
-                    : 'text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
-                }`}
-              >
-                <span className="inline-flex items-center gap-3">
-                  <Bell className="w-4 h-4" /> Reminders
-                </span>
-                {activeReminderCount > 0 && (
-                  <span className="text-xs font-semibold tabular-nums">{activeReminderCount}</span>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('export_import')}
-                className={`w-full min-h-[44px] px-3 rounded-xl text-sm flex items-center gap-3 ${
-                  secondaryView === 'export_import'
-                    ? 'bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 font-semibold'
-                    : 'text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
-                }`}
-              >
-                <Database className="w-4 h-4" /> Export &amp; Backup
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('settings')}
-                className={`w-full min-h-[44px] px-3 rounded-xl text-sm flex items-center gap-3 ${
-                  secondaryView === 'settings'
-                    ? 'bg-[#EAF5F2] dark:bg-teal-950/60 text-[#0D766E] dark:text-teal-300 font-semibold'
-                    : 'text-[#64748B] dark:text-slate-400 hover:bg-[#F8FAFC] dark:hover:bg-slate-800'
-                }`}
-              >
-                <Settings className="w-4 h-4" /> Settings &amp; Privacy
-              </button>
-            </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E2E8F0] dark:border-slate-800 space-y-2">
+          <div className="space-y-2.5 pt-4 border-t border-[#E5ECEA] dark:border-white/[0.07]">
+            <button
+              type="button"
+              onClick={() => saveProfilePatch({ darkMode: !isDark })}
+              className="w-full min-h-[42px] px-3.5 rounded-2xl bg-[#F4F7F6] dark:bg-white/[0.05] text-xs font-medium text-slate-600 dark:text-slate-300 flex items-center justify-center gap-2"
+            >
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+              {isDark ? 'Soft Light Mode' : 'Calm Dark Mode'}
+            </button>
             <PWAInstallButton compact />
-            <p className="text-[11px] text-[#64748B] dark:text-slate-400 px-1 truncate">
-              Saved on this device · {profile?.preferredName || 'Friend'}
-            </p>
           </div>
         </aside>
 
         {/* Main Column */}
         <div className="flex-1 min-w-0 flex flex-col">
-          {/* Compact Mobile Header (52px high so header + bottom nav stays <= 15% of viewport) */}
-          <header className="lg:hidden sticky top-0 z-30 h-13 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-[#E2E8F0] dark:border-slate-800 px-3 flex items-center justify-between no-print">
+          {/* Serene Mobile Top Bar matching the attached screenshot */}
+          <header className="lg:hidden sticky top-0 z-30 bg-[#F4F7F6]/90 dark:bg-[#090C0E]/90 backdrop-blur-md px-4 pt-3 pb-2 flex items-center justify-between no-print">
             <button
               type="button"
-              onClick={() => navigateTab('today')}
-              className="text-left"
+              onClick={() => navigateTab('home')}
+              className="flex items-center gap-2.5 text-left"
             >
-              <span className="text-base font-bold tracking-tight text-[#0D766E] dark:text-teal-400">
-                {t.appName}
+              <span className="text-[#14B8A6]">
+                <BrandFlowerIcon className="w-7 h-7" />
               </span>
+              <div>
+                <p className="text-base font-bold tracking-tight leading-tight text-slate-800 dark:text-slate-100">
+                  Life Reset 2027
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight">
+                  One day at a time. One better life.
+                </p>
+              </div>
             </button>
 
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
-                onClick={() => setSearchOpen(true)}
-                aria-label="Search"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#64748B] dark:text-slate-300"
+                onClick={() => saveProfilePatch({ darkMode: !isDark })}
+                aria-label="Toggle light or dark theme"
+                className="min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10"
               >
-                <Search className="w-4 h-4" />
+                {isDark ? <Sun className="w-5 h-5 text-amber-300" /> : <Moon className="w-5 h-5" />}
               </button>
               <button
                 type="button"
-                onClick={() => setSecondaryView('notes')}
-                aria-label="My Notes & Journal"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#64748B] dark:text-slate-300"
+                onClick={() => navigateTab('profile')}
+                aria-label="Open profile"
+                className="min-h-[42px] min-w-[42px] rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
               >
-                <FileText className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('reminders')}
-                aria-label="Reminders"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#64748B] dark:text-slate-300 relative"
-              >
-                <Bell className="w-4 h-4" />
-                {activeReminderCount > 0 && (
-                  <span className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-[#0D9488]" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSecondaryView('settings')}
-                aria-label="Settings & Privacy"
-                className="min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center text-[#64748B] dark:text-slate-300"
-              >
-                <Settings className="w-4 h-4" />
+                <User className="w-5 h-5" strokeWidth={1.8} />
               </button>
             </div>
           </header>
 
-          {/* Main Workspace Container */}
-          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 pb-28 lg:pb-10">
+          {/* Content Container */}
+          <main className="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-4 pb-28 lg:pb-10">
             {renderMainContent()}
           </main>
         </div>
       </div>
 
-      {/* Mobile Floating Quick Add Button */}
+      {/* Subtle Soft Floating Quick Add Button on Mobile */}
       <button
         type="button"
         onClick={() => openQuickAdd('menu')}
         aria-label="Quick Add"
-        className="lg:hidden fixed right-4 bottom-20 z-30 w-13 h-13 rounded-2xl bg-[#0D9488] hover:bg-[#0D766E] text-white shadow-lg flex items-center justify-center transition-transform active:scale-95 no-print"
+        className="lg:hidden fixed right-4 bottom-20 z-30 w-12 h-12 rounded-full bg-[#0D9488] hover:bg-[#0F766E] text-white shadow-lg flex items-center justify-center transition-transform active:scale-95 no-print"
       >
-        <Plus className="w-6 h-6" />
+        <Plus className="w-5 h-5" />
       </button>
 
-      {/* Mobile Fixed 5-Tab Bottom Navigation */}
+      {/* Mobile Bottom Nav — Exact 5 Tabs: Home | Planner | Roadmap | Progress | Profile */}
       <nav
-        aria-label="Mobile primary navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xs border-t border-[#E2E8F0] dark:border-slate-800 pb-safe no-print"
+        aria-label="Mobile navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#0D1114]/95 backdrop-blur-md border-t border-[#E5ECEA] dark:border-white/[0.08] pb-safe no-print"
       >
-        <div className="grid grid-cols-5 h-15">
+        <div className="grid grid-cols-5 h-16">
           {navItems.map((item) => {
-            const isActive = !secondaryView && activeTab === item.id;
+            const isActive = !secondaryView && !activeModule && activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
+                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
                   isActive
-                    ? 'text-[#0D766E] dark:text-teal-400 font-semibold'
-                    : 'text-[#64748B] dark:text-slate-400'
+                    ? 'text-[#0D9488] dark:text-teal-400 font-semibold'
+                    : 'text-slate-400 dark:text-slate-500'
                 }`}
               >
                 {item.icon}
-                <span className="truncate max-w-full px-1">{item.label}</span>
+                <span>{item.label}</span>
               </button>
             );
           })}
         </div>
       </nav>
 
-      {/* Modals, Quick Add Bottom Sheet & Toasts */}
+      {/* Modals & Toasts */}
       <QuickAddSheet
         open={quickAddOpen}
         initialAction={quickAddAction}
